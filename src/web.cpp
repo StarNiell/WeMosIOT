@@ -7,6 +7,7 @@
 //   POST /api/restart  restart the device (?mode=ap: in access point mode)
 //   POST /api/reset    erase the configuration, then restart
 //   GET  /api/scan     WiFi networks in range (?refresh=1 starts a new scan)
+//   POST /api/ir/test  send a fixed infrared code (transmitter check, temporary)
 //
 // Every request requires HTTP basic authentication
 // (user WEB_USER, password config.web_pwd).
@@ -17,6 +18,7 @@
 #include "config.h"
 #include "defaults.h"
 #include "devices.h"
+#include "ir.h"
 #include "log.h"
 #include "mqttlink.h"
 #include "net.h"
@@ -103,6 +105,7 @@ static void handleStatus() {
   fn["button"]  = (bool)CFG_BUTTON_ENABLED;
   fn["sensor"]  = (bool)CFG_SENSOR_ENABLED;
   fn["contact"] = (bool)CFG_CONTACT_ENABLED;
+  fn["infrared"] = (bool)CFG_INFRARED_ENABLED;
 
   sendJson(200, doc);
 }
@@ -187,6 +190,16 @@ static void handleScan() {
   sendJson(200, doc);
 }
 
+// Temporary hardware check of the infrared transmitter.
+static void handleIrTest() {
+  if (!authenticate()) return;
+  if (!irSendTest()) {
+    sendResult(404, "Infrared is not enabled in this firmware.");
+    return;
+  }
+  sendResult(200);
+}
+
 static void handleFavicon() {
   s_server.send(204, "image/x-icon", "");
 }
@@ -211,6 +224,7 @@ void webBegin() {
   s_server.on("/api/restart", HTTP_POST, handleRestart);
   s_server.on("/api/reset",   HTTP_POST, handleReset);
   s_server.on("/api/scan",    HTTP_GET,  handleScan);
+  s_server.on("/api/ir/test", HTTP_POST, handleIrTest);
   s_server.on("/favicon.ico", HTTP_GET,  handleFavicon);
   s_server.onNotFound(handleNotFound);
   s_server.begin();

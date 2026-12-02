@@ -29,6 +29,8 @@ Pins are defined in `src/defaults.h` and can be overridden per environment from 
 | Contact input | D3 | 0 | 7 | pull-up; D3 is a boot pin on ESP8266 |
 | DHT sensor | D4 | 2 | 3 | DHT11/DHT22 auto-detected; D4 is a boot pin on ESP8266 |
 | Local push button | D5 | 14 | 10 | reserved, not used yet |
+| Infrared receiver | D6 | 12 | 4 | demodulating module (VS1838B, TSOP382xx...) powered at **3.3 V** |
+| Infrared LED | D7 | 13 | 5 | through an NPN transistor (see [Infrared](#infrared)) |
 | Red LED | D0 | 16 | 0 | output state / configuration mode |
 | Green LED | D1 | 5 | 1 | network state |
 | Configuration mode | D8 | 15 | 9 (BOOT button) | D8: active HIGH (3.3 V); ESP32-C: active LOW |
@@ -43,8 +45,22 @@ Functions are still selected **at compile time** (see [Build options](#build-opt
 | `CFG_BUTTON_ENABLED` | `button` | on | 1 s pulse on the output |
 | `CFG_SENSOR_ENABLED` | `sensor` | off | temperature (°C) and humidity (%RH) from a DHT |
 | `CFG_CONTACT_ENABLED` | `contact` | off | dry contact state (door, window...) |
-| `CFG_INFRARED_ENABLED` | `infrar` | off | placeholder, not implemented |
+| `CFG_INFRARED_ENABLED` | `infrar` | off | infrared code learning and sending (in progress, see [Infrared](#infrared)) |
 | `CFG_FAKE_SENSOR` | – | off | random sensor values, for testing |
+
+### Infrared
+
+The device learns the codes of a remote control and sends them again, to drive appliances without smart features (air conditioners, boilers...).
+
+- Codes are **always captured as raw timings**: the whole frame of the remote is stored and sent back unchanged, whether or not the protocol is known. The protocol, when recognised by [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266), is shown for information only.
+- An air-conditioner remote sends its whole state (power, mode, temperature, fan...) at every key press, so each stored code is a complete *scene* (e.g. "cool 24 °C"), not a single key.
+- `IR_SLOTS` codes (default 3) can be stored; the capture buffer holds up to 1024 timings.
+
+Hardware:
+- **Receiver**: a demodulating module (38 kHz) powered from the 3.3 V pin, output to D6. A bare IR LED or photodiode does not work as a receiver.
+- **Transmitter**: D7 → 1 kΩ → base of an NPN transistor (10 kΩ pull-down from base to GND); emitter to GND; collector → series resistor → cathode of the IR LED; anode to 5 V. The series resistor sets the range: about 390 Ω ≈ 9 mA (short range), 47 Ω ≈ 75 mA, 33 Ω ≈ 100 mA (pulsed, safe for the LED).
+
+Status: **hardware check**. Every frame received is described on the serial monitor (protocol, bits, timings, fingerprint of the code); `POST /api/ir/test` sends a fixed NEC code. Learning from the web page, the stored slots and the MQTT command come next.
 
 ## Operating modes
 
@@ -119,6 +135,7 @@ All endpoints require the same login as the page.
 | `POST` | `/api/restart` | restart the device; `?mode=ap` restarts it in configuration (access point) mode |
 | `POST` | `/api/reset` | erase the configuration and restart |
 | `GET` | `/api/scan` | Wi-Fi networks in range, strongest first; `?refresh=1` starts a new scan. While `"scanning": true`, ask again after a second or two |
+| `POST` | `/api/ir/test` | sends a fixed infrared code (NEC `0x20DF10EF`) to check the transmitter; temporary |
 
 Errors return `{"ok": false, "error": "<message>", "field": "<key>"}` with HTTP status 400 or 500.
 
@@ -221,7 +238,7 @@ Write each flag without spaces around `=`; text values need escaped quotes (`\".
 | `CFG_SENSOR_ENABLED` | 0 | DHT temperature / humidity |
 | `CFG_FAKE_SENSOR` | 0 | random sensor values, for testing |
 | `CFG_CONTACT_ENABLED` | 0 | contact input |
-| `CFG_INFRARED_ENABLED` | 0 | placeholder, not implemented |
+| `CFG_INFRARED_ENABLED` | 0 | infrared learning / sending |
 
 ### Pins (GPIO numbers)
 
@@ -231,6 +248,8 @@ Write each flag without spaces around `=`; text values need escaped quotes (`\".
 | `PIN_CONTACT` | 0 (D3) | 7 |
 | `PIN_SENSOR` | 2 (D4) | 3 |
 | `PIN_MANUAL` | 14 (D5) | 10 |
+| `PIN_IR_RECV` | 12 (D6) | 4 |
+| `PIN_IR_SEND` | 13 (D7) | 5 |
 | `PIN_LED_RED` | 16 (D0) | 0 |
 | `PIN_LED_GREEN` | 5 (D1) | 1 |
 | `PIN_MODE` | 15 (D8) | 9 |
@@ -268,6 +287,7 @@ src/
   net.h/.cpp            WiFi, access point, mDNS, time sync
   mqttlink.h/.cpp       MQTT connection and commands
   devices.h/.cpp        device functions and status messages
+  ir.h/.cpp             infrared receiver and transmitter
   web.h/.cpp            web server and JSON API
   web_assets.h          generated from web/index.html (not in git)
 web/index.html          configuration page (embedded in the firmware)

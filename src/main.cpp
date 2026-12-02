@@ -20,6 +20,7 @@
 #include "config.h"
 #include "defaults.h"
 #include "devices.h"
+#include "ir.h"
 #include "log.h"
 #include "mqttlink.h"
 #include "net.h"
@@ -101,6 +102,7 @@ void setup() {
 
   netBegin(configMode);
   webBegin();
+  irBegin();                     // active in every mode (also access point)
   if (netMode() == NetMode::Station) {
     mqttBegin(devicesQueueCommand, devicesOnMqttConnected);
   }
@@ -113,6 +115,7 @@ void loop() {
     mqttLoop();
     devicesLoop();
   }
+  irLoop();
   updateLeds();
   restartGuard();
   delay(1);

@@ -30,7 +30,7 @@
 #define CFG_CONTACT_ENABLED   0   // dry contact input (door, window...)
 #endif
 #ifndef CFG_INFRARED_ENABLED
-#define CFG_INFRARED_ENABLED  0   // placeholder, not implemented yet
+#define CFG_INFRARED_ENABLED  0   // infrared code learning and sending
 #endif
 
 // ---------------------------------------------------------------------------
@@ -49,6 +49,12 @@
   #endif
   #ifndef PIN_MANUAL
   #define PIN_MANUAL       14   // D5  local push button (not used yet)
+  #endif
+  #ifndef PIN_IR_RECV
+  #define PIN_IR_RECV      12   // D6  infrared receiver module output (power it at 3.3 V)
+  #endif
+  #ifndef PIN_IR_SEND
+  #define PIN_IR_SEND      13   // D7  infrared LED driver (base of an NPN transistor)
   #endif
   #ifndef PIN_LED_RED
   #define PIN_LED_RED      16   // D0  output state / configuration mode
@@ -77,6 +83,15 @@
   #endif
   #ifndef PIN_MANUAL
   #define PIN_MANUAL       10
+  #endif
+  // GPIO4 / GPIO5: free on the C3; secondary strapping pins (JTAG / SDIO
+  // selection) on the C6, harmless with an idle-high receiver and a
+  // pulled-down transmitter.
+  #ifndef PIN_IR_RECV
+  #define PIN_IR_RECV      4
+  #endif
+  #ifndef PIN_IR_SEND
+  #define PIN_IR_SEND      5
   #endif
   #ifndef PIN_LED_RED
   #define PIN_LED_RED      0
@@ -128,6 +143,22 @@
 #ifndef AP_PWD
 #define AP_PWD               "12345678"   // at least 8 characters
 #endif
+
+// ---------------------------------------------------------------------------
+// Infrared
+// Codes are always captured and sent as raw timings (the whole frame of the
+// remote, e.g. power + mode + temperature of an air conditioner); the
+// protocol, when recognised, is shown for information only.
+// ---------------------------------------------------------------------------
+#ifndef IR_SLOTS
+#define IR_SLOTS                3       // number of stored codes
+#endif
+#ifndef IR_CARRIER_KHZ
+#define IR_CARRIER_KHZ          38      // default carrier frequency when sending
+#endif
+#define IR_CAPTURE_BUFFER       1024    // max timings of one capture (long A/C frames)
+#define IR_CAPTURE_TIMEOUT_MS   50      // silence that ends a capture: keeps the
+                                        // frames of multi-frame A/C codes together
 
 // ---------------------------------------------------------------------------
 // Timing
