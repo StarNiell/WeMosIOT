@@ -3,13 +3,18 @@
 // MQTT contract (unchanged, compatible with IotxApp):
 //   publish  <topic_pub>/<type>-<uid>   retained JSON status
 //   receive  <topic_sub>                {"device_id": "<type>-<uid>", "value": n}
+//
+// The infrared status also carries "slots": the names of the stored codes
+// ("" for an empty slot). Its value is the last slot sent (0 = none).
 #include "devices.h"
 
+#include <ArduinoJson.h>
 #include <DHTesp.h>
 #include <time.h>
 
 #include "config.h"
 #include "defaults.h"
+#include "ir.h"
 #include "log.h"
 #include "mqttlink.h"
 #include "net.h"
@@ -25,7 +30,6 @@ static uint32_t s_statusIntervalS = STATUS_INTERVAL_S;
 static uint32_t s_lastStatus      = 0;
 static bool     s_lastContactHigh = true;
 static uint32_t s_buttonPulseEnd  = 0;   // 0 = no pulse running
-static uint32_t s_infrarPulseEnd  = 0;
 
 // ---------------------------------------------------------------------------
 // Command queue (filled by the MQTT callback, drained by devicesLoop())
@@ -96,6 +100,39 @@ static void publishState(const char *type, float value, const char *unit, int de
 }
 
 // ---------------------------------------------------------------------------
+// Infrared: same fields as the other types, plus the slot names. Built with
+// ArduinoJson because names and status messages are free text.
+// ---------------------------------------------------------------------------
+static void publishInfrared(const char *status = "ok") {
+  char deviceId[32];
+  snprintf(deviceId, sizeof(deviceId), "%s-%s", TYPE_INFRAR, config.device_uid);
+  char topic[128];
+  snprintf(topic, sizeof(topic), "%s/%s", config.topic_pub, deviceId);
+  char ts[24];
+  timestamp(ts, sizeof(ts));
+
+  JsonDocument doc;
+  doc["device_id"]    = deviceId;
+  doc["timestamp"]    = ts;
+  doc["type"]         = TYPE_INFRAR;
+  doc["value"]        = irLastSent();
+  doc["unit"]         = "slot";
+  doc["value2"]       = 0;
+  doc["unit2"]        = "";
+  doc["subscription"] = config.topic_sub;
+  doc["status"]       = status;
+  doc["ip"]           = netIp();
+  irSlotNamesToJson(doc["slots"].to<JsonArray>());
+
+  char payload[640];
+  if (serializeJson(doc, payload, sizeof(payload)) >= sizeof(payload) - 1) {
+    LOG("Infrared status too long: not published");
+    return;
+  }
+  mqttPublish(topic, payload, true);
+}
+
+// ---------------------------------------------------------------------------
 // Output (shared by switch and button)
 // ---------------------------------------------------------------------------
 static void setOutput(bool on) {
@@ -151,10 +188,18 @@ static void execute(const Command &cmd) {
     }
     publishSensor();
   } else if (CFG_INFRARED_ENABLED && strcmp(cmd.type, TYPE_INFRAR) == 0) {
-    // Not implemented: only the feedback is sent.
-    publishState(TYPE_INFRAR, 1, "state", 0);
-    s_infrarPulseEnd = millis() + PULSE_MS;
-    if (s_infrarPulseEnd == 0) s_infrarPulseEnd = 1;
+    // value 1..IR_SLOTS: send that slot; 0 or missing: nothing to send.
+    // The status is always published again, so the app gets an answer.
+    const char *error = nullptr;
+    if (cmd.value >= 1 && irSend((int)cmd.value, &error) == 200) {
+      irTakeChanged();
+      publishInfrared();
+    } else if (cmd.value >= 1) {
+      LOG("Infrared: slot %ld not sent (%s)", cmd.value, error);
+      publishInfrared(error);
+    } else {
+      publishInfrared();
+    }
   }
 }
 
@@ -180,6 +225,10 @@ void devicesOnMqttConnected() {
   if (CFG_BUTTON_ENABLED)  publishState(TYPE_BUTTON, devicesOutputState() ? 1 : 0, "state", 0);
   if (CFG_SENSOR_ENABLED)  publishSensor();
   if (CFG_CONTACT_ENABLED) publishContact();
+  if (CFG_INFRARED_ENABLED) {
+    irTakeChanged();
+    publishInfrared();
+  }
   s_lastStatus = millis();
 }
 
@@ -202,11 +251,8 @@ void devicesLoop() {
     publishState(TYPE_BUTTON, 0, "state", 0);
   }
 
-  // End of the infrared feedback
-  if (s_infrarPulseEnd && (int32_t)(now - s_infrarPulseEnd) >= 0) {
-    s_infrarPulseEnd = 0;
-    publishState(TYPE_INFRAR, 0, "state", 0);
-  }
+  // Infrared slots changed from the web page (learn, clear, send)
+  if (CFG_INFRARED_ENABLED && mqttConnected() && irTakeChanged()) publishInfrared();
 
   // Contact change
   if (CFG_CONTACT_ENABLED) {
@@ -221,5 +267,6 @@ void devicesLoop() {
     if (CFG_CONTACT_ENABLED) publishContact();
     if (CFG_SWITCH_ENABLED)  publishState(TYPE_SWITCH, devicesOutputState() ? 1 : 0, "state", 0);
     if (CFG_BUTTON_ENABLED)  publishState(TYPE_BUTTON, devicesOutputState() ? 1 : 0, "state", 0);
+    if (CFG_INFRARED_ENABLED) publishInfrared();
   }
 }

@@ -20,7 +20,7 @@ static MqttConnectedHandler s_onConnected = nullptr;
 static uint32_t s_lastAttempt = 0;
 static bool     s_attempted   = false;
 
-static const size_t MQTT_BUFFER_SIZE  = 512;
+static const size_t MQTT_BUFFER_SIZE  = 768;   // infrared status with 3 slot names
 static const size_t MAX_COMMAND_SIZE  = 256;
 
 static void onMessage(char *topic, byte *payload, unsigned int length) {

@@ -73,6 +73,9 @@ struct IrSlot {
 
 static IrSlot s_slots[IR_SLOTS];
 
+static int  s_lastSent = 0;     // last slot sent, 0 = none since start-up
+static bool s_changed  = false; // slots or last slot changed: status to publish
+
 static String rawPath(int slot) { return String("/store/ir-") + slot + ".bin"; }
 static String defaultName(int slot) { return String("Slot ") + slot; }
 static bool validSlot(int slot) { return slot >= 1 && slot <= IR_SLOTS; }
@@ -300,6 +303,7 @@ int irSave(int slot, const char *name, int khz, const char **error) {
       slot, n.c_str(), s.info.protocol.c_str(), (unsigned)s.info.timings, khz);
   freeCapture();
   s_learn = LearnState::Idle;
+  s_changed = true;
   return 200;
 }
 
@@ -335,6 +339,8 @@ int irSend(int slot, const char **error) {
   s_recv.enableIRIn();
   delete[] raw;
   LOG("Infrared: slot %d \"%s\" sent", slot, s.name.c_str());
+  s_lastSent = slot;
+  s_changed  = true;
   return 200;
 }
 
@@ -349,7 +355,23 @@ int irClear(int slot, const char **error) {
     return 500;
   }
   LOG("Infrared: slot %d cleared", slot);
+  s_changed = true;
   return 200;
+}
+
+int irLastSent() { return s_lastSent; }
+
+void irSlotNamesToJson(JsonArray out) {
+  for (int i = 0; i < IR_SLOTS; i++) {
+    const IrSlot &s = s_slots[i];
+    out.add(s.info.timings ? s.name.c_str() : "");
+  }
+}
+
+bool irTakeChanged() {
+  const bool changed = s_changed;
+  s_changed = false;
+  return changed;
 }
 
 #else  // CFG_INFRARED_ENABLED
@@ -366,5 +388,8 @@ void irSlotsToJson(JsonArray) {}
 int irSave(int, const char *, int, const char **error) { *error = NOT_ENABLED; return 404; }
 int irSend(int, const char **error) { *error = NOT_ENABLED; return 404; }
 int irClear(int, const char **error) { *error = NOT_ENABLED; return 404; }
+int irLastSent() { return 0; }
+void irSlotNamesToJson(JsonArray) {}
+bool irTakeChanged() { return false; }
 
 #endif  // CFG_INFRARED_ENABLED

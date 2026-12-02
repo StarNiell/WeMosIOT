@@ -3,7 +3,7 @@
 
 Firmware for the devices of the **IOT eXperience** home automation ecosystem. Devices join the WiFi network and talk to the server **only through MQTT**. Each device serves its own web page for configuration.
 
-These devices were built together with **[IoteXperience](https://github.com/StarNiell/IoteXperience)**, the self-hosted home automation system they work with: web app, API server and MQTT broker. Its app shows and controls the switches, buttons, sensors and contacts driven by this firmware.
+These devices were built together with **[IoteXperience](https://github.com/StarNiell/IoteXperience)**, the self-hosted home automation system they work with: web app, API server and MQTT broker. Its app shows and controls the switches, buttons, sensors, contacts and infrared remotes driven by this firmware.
 
 > **Project status**: the firmware is being refactored in steps (see [Roadmap](#roadmap)). This document describes the **current** firmware and is updated at every step.
 
@@ -45,7 +45,7 @@ Functions are still selected **at compile time** (see [Build options](#build-opt
 | `CFG_BUTTON_ENABLED` | `button` | on | 1 s pulse on the output |
 | `CFG_SENSOR_ENABLED` | `sensor` | off | temperature (°C) and humidity (%RH) from a DHT |
 | `CFG_CONTACT_ENABLED` | `contact` | off | dry contact state (door, window...) |
-| `CFG_INFRARED_ENABLED` | `infrar` | off | infrared code learning and sending (in progress, see [Infrared](#infrared)) |
+| `CFG_INFRARED_ENABLED` | `infrar` | off | infrared code learning and sending (see [Infrared](#infrared)) |
 | `CFG_FAKE_SENSOR` | – | off | random sensor values, for testing |
 
 ### Infrared
@@ -61,7 +61,7 @@ Hardware:
 - **Transmitter**: D7 → 1 kΩ → base of an NPN transistor (10 kΩ pull-down from base to GND); emitter to GND; collector → series resistor → cathode of the IR LED; anode to 5 V. The series resistor sets the range: about 390 Ω ≈ 9 mA (short range), 47 Ω ≈ 75 mA, 33 Ω ≈ 100 mA (pulsed, safe for the LED).
 
 Using the codes (section **Infrared codes** of the web page, shown when the function is enabled):
-- **Learn**: the device listens for 15 s; point the remote at the receiver and press the button once. The page shows protocol, length and fingerprint of the signal; give it a name (up to 20 characters), choose the carrier frequency (38 kHz for most remotes, 36 kHz for example for Philips RC5/RC6) and save it, or press Retry.
+- **Learn**: the device listens for 15 s; point the remote at the receiver and press the button once. The page shows protocol, length and fingerprint of the signal; give it a name (up to 20 characters), choose the carrier frequency (38 kHz for most remotes, 36 kHz for example for Philips RC5/RC6) and press **Save code**, or press Retry.
 - **Send**: sends the stored code. The receiver is paused while sending.
 - **Clear**: deletes the code of the slot.
 
@@ -69,7 +69,9 @@ The codes are stored on LittleFS outside the configuration file, so **a factory 
 - `/store/ir-slots.json`: name, frequency and description of every slot;
 - `/store/ir-<n>.bin`: raw timings of slot *n* (16-bit values, microseconds).
 
-Every frame received is also described on the serial monitor (protocol, bits, timings, fingerprint), which helps to compare buttons. The MQTT command comes next.
+Every frame received is also described on the serial monitor (protocol, bits, timings, fingerprint), which helps to compare buttons.
+
+Over MQTT (type `infrar`) the app sends a stored code with `{"device_id": "infrar-<uid>", "value": n}` (n = slot number). The status message carries the name of every slot and the last slot sent; it is published again after every learn, clear or send, also when made from the web page (see [MQTT protocol](#mqtt-protocol)).
 
 ## Operating modes
 
@@ -199,6 +201,16 @@ Topic: `<topic-pub>/<type>-<device-uid>` (e.g. `iotx/out/switch-999`), **retaine
 | `subscription` | topic on which the device receives its commands |
 | `ip` | IP address of the device, to reach its web page |
 | `value`, `value2` | for `sensor`: temperature (`°C`) and humidity (`%RH`) |
+| `status` | `ok`, or for `infrar` the reason why the last command was not carried out (e.g. `The slot is empty.`) |
+
+The `infrar` message has two differences: `value` is the last slot sent since start-up (`0` = none, `unit` = `slot`), and an extra field `slots` lists the name of every slot, `""` for an empty one:
+
+```json
+{"device_id": "infrar-999", "type": "infrar", "value": 2, "unit": "slot", "status": "ok",
+ "slots": ["Summer", "Winter", "Off"], "...": "other fields as above"}
+```
+
+The value is the last code sent, not the actual state of the appliance (which can also be changed with its own remote).
 
 The state of every enabled function is published when the device connects to the broker, and then periodically (default every 60 s).
 
@@ -211,6 +223,7 @@ Topic: `<topic-sub>` (e.g. `iotx/in`). `device_id` must match `<type>-<device-ui
 | Button pulse | `{"device_id": "button-999"}` |
 | Immediate sensor reading | `{"device_id": "sensor-999"}` |
 | Reading + new status interval (s) | `{"device_id": "sensor-999", "value": 300}` |
+| Send infrared slot *n* | `{"device_id": "infrar-999", "value": 2}` (`0` = nothing sent, status published again) |
 
 ## Build and upload (VS Code + PlatformIO)
 
@@ -321,6 +334,8 @@ data/store/config.json  configuration template for new devices (uploadfs)
 | 4 | Functions and pins configurable from the web page ("Advanced" section) | |
 | 5 | Smart features (see below) | |
 | 6 | Remaining fixes and clean-up | |
+
+Brought forward because it was needed sooner: **infrared** learning and sending, from the web page and over MQTT (type `infrar`) — done. Next for infrared: more slots, codes generated per brand / model.
 
 Smart features planned for step 5:
 - captive portal

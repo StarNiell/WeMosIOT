@@ -28,3 +28,8 @@ void irSlotsToJson(JsonArray out);    // description of every slot
 int irSave(int slot, const char *name, int khz, const char **error);  // last capture -> slot
 int irSend(int slot, const char **error);
 int irClear(int slot, const char **error);
+
+// MQTT status (type "infrar"):
+int  irLastSent();                    // last slot sent since start-up, 0 = none
+void irSlotNamesToJson(JsonArray out);// name of every slot, "" when empty
+bool irTakeChanged();                 // true once after a save, clear or send
