@@ -60,7 +60,16 @@ Hardware:
 - **Receiver**: a demodulating module (38 kHz) powered from the 3.3 V pin, output to D6. A bare IR LED or photodiode does not work as a receiver.
 - **Transmitter**: D7 → 1 kΩ → base of an NPN transistor (10 kΩ pull-down from base to GND); emitter to GND; collector → series resistor → cathode of the IR LED; anode to 5 V. The series resistor sets the range: about 390 Ω ≈ 9 mA (short range), 47 Ω ≈ 75 mA, 33 Ω ≈ 100 mA (pulsed, safe for the LED).
 
-Status: **hardware check**. Every frame received is described on the serial monitor (protocol, bits, timings, fingerprint of the code); `POST /api/ir/test` sends a fixed NEC code. Learning from the web page, the stored slots and the MQTT command come next.
+Using the codes (section **Infrared codes** of the web page, shown when the function is enabled):
+- **Learn**: the device listens for 15 s; point the remote at the receiver and press the button once. The page shows protocol, length and fingerprint of the signal; give it a name (up to 20 characters), choose the carrier frequency (38 kHz for most remotes, 36 kHz for example for Philips RC5/RC6) and save it, or press Retry.
+- **Send**: sends the stored code. The receiver is paused while sending.
+- **Clear**: deletes the code of the slot.
+
+The codes are stored on LittleFS outside the configuration file, so **a factory reset from the page keeps them** (`uploadfs` erases the whole file system, codes included):
+- `/store/ir-slots.json`: name, frequency and description of every slot;
+- `/store/ir-<n>.bin`: raw timings of slot *n* (16-bit values, microseconds).
+
+Every frame received is also described on the serial monitor (protocol, bits, timings, fingerprint), which helps to compare buttons. The MQTT command comes next.
 
 ## Operating modes
 
@@ -135,7 +144,13 @@ All endpoints require the same login as the page.
 | `POST` | `/api/restart` | restart the device; `?mode=ap` restarts it in configuration (access point) mode |
 | `POST` | `/api/reset` | erase the configuration and restart |
 | `GET` | `/api/scan` | Wi-Fi networks in range, strongest first; `?refresh=1` starts a new scan. While `"scanning": true`, ask again after a second or two |
-| `POST` | `/api/ir/test` | sends a fixed infrared code (NEC `0x20DF10EF`) to check the transmitter; temporary |
+| `GET` | `/api/ir` | infrared slots (`slot`, `name`, `khz`, `empty`, `protocol`, `bits`, `timings`, `code`) and learning state |
+| `POST` | `/api/ir/learn` | starts learning: the device listens for 15 s |
+| `GET` | `/api/ir/learn` | learning state: `idle`, `listening` (with `remaining` seconds), `captured` (with `capture`: protocol, bits, timings, code, `truncated`) or `timeout` |
+| `POST` | `/api/ir/cancel` | stops learning and discards the captured code |
+| `POST` | `/api/ir/save` | saves the captured code: `{"slot": 1, "name": "Summer", "khz": 38}` |
+| `POST` | `/api/ir/send` | sends a slot: `?slot=1` |
+| `POST` | `/api/ir/clear` | empties a slot: `?slot=1` |
 
 Errors return `{"ok": false, "error": "<message>", "field": "<key>"}` with HTTP status 400 or 500.
 

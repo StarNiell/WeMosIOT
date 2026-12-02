@@ -91,7 +91,11 @@ input {
   width: 100%; font: inherit; color: var(--ink); background: var(--field);
   border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
 }
-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+select {
+  font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
+}
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 input[aria-invalid="true"] { border-color: var(--danger); }
 .row { display: grid; grid-template-columns: 1fr 7rem; gap: 12px; }
 .pwd { position: relative; }
@@ -140,6 +144,25 @@ button:disabled { opacity: .55; cursor: default; }
 .savebar .msg { flex: 1; font-size: .9rem; color: var(--muted); }
 .savebar .msg.bad { color: var(--danger); }
 .device-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+button.small { padding: 6px 14px; font-size: .88rem; }
+
+/* Infrared slots */
+.slots { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
+.slots li { display: grid; grid-template-columns: 2rem 1fr; gap: 2px 12px; padding: 12px; border-top: 1px solid var(--line); }
+.slots li:first-child { border-top: 0; }
+.slot-n { grid-row: span 3; font-size: 1.25rem; font-weight: 700; color: var(--muted); line-height: 1.3; }
+.slot-name { font-weight: 600; overflow-wrap: anywhere; }
+.slot-meta { color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.slot-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ir-msg { margin-top: 8px; font-size: .9rem; color: var(--muted); }
+.ir-msg.bad { color: var(--danger); }
+.ir-msg:empty { display: none; }
+.learn { margin-top: 14px; border: 2px solid var(--accent); border-radius: 6px; padding: 14px 16px; background: var(--field); }
+.learn h3 { margin: 0 0 6px; font-size: 1rem; }
+.learn .count { font-size: 2rem; font-weight: 700; color: var(--accent); line-height: 1.2; }
+.learn dl { margin: 8px 0 4px; }
+.learn .row2 { display: grid; grid-template-columns: 1fr 7.5rem; gap: 12px; }
+.learn .row2 select { width: 100%; }
 
 /* Restart overlay */
 .overlay {
@@ -237,6 +260,47 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     <input id="web-pwd2" type="password" maxlength="32" autocomplete="new-password">
     <div class="err" id="e-web-pwd2"></div>
   </form>
+
+  <section id="ir" hidden aria-labelledby="ir-title">
+    <h2 id="ir-title">Infrared codes</h2>
+    <p class="hint">Each slot stores the complete signal of one remote-control button and sends it back exactly as captured. Changes apply at once, without a restart.</p>
+    <ul class="slots" id="ir-slots" aria-label="Infrared slots"></ul>
+    <div class="ir-msg" id="ir-msg" role="status"></div>
+
+    <div class="learn" id="ir-learn" hidden>
+      <h3 id="ir-learn-title">Learn</h3>
+      <div id="ir-wait">
+        <p class="hint" id="ir-wait-text" style="margin:0">Point the remote at the receiver and press the button once.</p>
+        <div class="count" id="ir-count" aria-live="off"></div>
+      </div>
+      <div id="ir-result" hidden>
+        <dl>
+          <dt>Protocol</dt><dd id="ir-r-proto">–</dd>
+          <dt>Length</dt><dd id="ir-r-len">–</dd>
+          <dt>Code</dt><dd class="mono" id="ir-r-code">–</dd>
+        </dl>
+        <div class="err" id="ir-r-trunc"></div>
+        <div id="ir-form">
+          <div class="row2">
+            <div>
+              <label for="ir-name">Name</label>
+              <input id="ir-name" maxlength="20" autocomplete="off">
+            </div>
+            <div>
+              <label for="ir-khz">Frequency</label>
+              <select id="ir-khz"><option value="36">36 kHz</option><option value="38">38 kHz</option><option value="40">40 kHz</option></select>
+            </div>
+          </div>
+          <div class="err" id="e-ir-name"></div>
+        </div>
+      </div>
+      <div class="slot-actions" style="margin-top:14px">
+        <button class="primary small" type="button" id="ir-save" hidden>Save</button>
+        <button class="secondary small" type="button" id="ir-retry" hidden>Retry</button>
+        <button class="secondary small" type="button" id="ir-cancel">Cancel</button>
+      </div>
+    </div>
+  </section>
 
   <h2>Device</h2>
   <p class="hint">Resetting erases every setting: the device restarts as the access point <span class="mono" id="ap-ssid">–</span>.</p>
@@ -341,6 +405,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
   function loadStatus() {
     return api("GET", "/api/status").then(function (s) {
       renderStatus(s);
+      irInit(s);
       if (!autoScanned && (s.mode === "config" || !s.wifi.connected)) {
         autoScanned = true;
         scan(false);
@@ -585,6 +650,197 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
         ". Connect to it and open http://192.168.4.1 to configure it again.");
     }).catch(function () { alert("The device does not answer."); });
   });
+
+  // ---- Infrared --------------------------------------------------------
+  var irSlots = [];
+  var irLearnSlot = 0;          // slot being learned, 0 = none
+  var irLearnTimer = null;
+  var irReady = false;
+
+  function irMessage(msg, bad) {
+    text("ir-msg", msg || "");
+    $("ir-msg").className = "ir-msg" + (bad ? " bad" : "");
+  }
+
+  function irError(e, fallback) {
+    return (e && e.error) ? e.error : fallback;
+  }
+
+  function irDescribe(c) {
+    var p = c.protocol === "UNKNOWN" ? "Unknown protocol" : c.protocol;
+    return p + (c.bits && c.protocol !== "UNKNOWN" ? ", " + c.bits + " bits" : "") + ", " + c.timings + " timings";
+  }
+
+  function irButton(label, cls, onClick, disabled) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = cls + " small";
+    b.textContent = label;
+    b.disabled = !!disabled;
+    b.addEventListener("click", function () { onClick(b); });
+    return b;
+  }
+
+  function renderSlots() {
+    var list = $("ir-slots");
+    list.textContent = "";
+    irSlots.forEach(function (s) {
+      var li = document.createElement("li");
+      var n = document.createElement("span");
+      n.className = "slot-n";
+      n.textContent = s.slot;
+      var name = document.createElement("span");
+      name.className = "slot-name";
+      name.textContent = s.name;
+      var meta = document.createElement("span");
+      meta.className = "slot-meta";
+      meta.textContent = s.empty ? "Empty" : irDescribe(s) + ", " + s.khz + " kHz";
+      var actions = document.createElement("div");
+      actions.className = "slot-actions";
+      var busy = irLearnSlot !== 0;
+      actions.appendChild(irButton("Learn", "secondary", function () { irLearn(s.slot); }, busy));
+      actions.appendChild(irButton("Send", "primary", function (b) { irSend(s, b); }, busy || s.empty));
+      actions.appendChild(irButton("Clear", "danger", function () { irClear(s); }, busy || s.empty));
+      li.appendChild(n); li.appendChild(name); li.appendChild(meta); li.appendChild(actions);
+      list.appendChild(li);
+    });
+  }
+
+  function irLoad() {
+    return api("GET", "/api/ir").then(function (r) {
+      irSlots = r.slots || [];
+      renderSlots();
+    }).catch(function () { irMessage("Could not read the infrared slots. Reload the page.", true); });
+  }
+
+  function irInit(s) {
+    if (irReady || !s.functions || !s.functions.infrared) return;
+    irReady = true;
+    $("ir").hidden = false;
+    irLoad();
+  }
+
+  function slotBySlot(n) {
+    for (var i = 0; i < irSlots.length; i++) if (irSlots[i].slot === n) return irSlots[i];
+    return null;
+  }
+
+  // Learning panel: listening -> captured (name, frequency, Save) or timeout (Retry).
+  function irShowLearn(state, r) {
+    var listening = state === "listening";
+    var captured = state === "captured";
+    $("ir-wait").hidden = captured;
+    $("ir-result").hidden = !captured;
+    $("ir-save").hidden = !captured;
+    $("ir-retry").hidden = listening;
+    if (listening) {
+      text("ir-wait-text", "Point the remote at the receiver and press the button once.");
+      text("ir-count", r.remaining + " s");
+    } else if (state === "timeout") {
+      text("ir-wait-text", "Nothing received. Point the remote at the receiver, close to it, then press Retry.");
+      text("ir-count", "");
+    } else if (captured) {
+      var c = r.capture;
+      text("ir-r-proto", c.protocol === "UNKNOWN" ? "Unknown (the code is sent as captured)" : c.protocol + ", " + c.bits + " bits");
+      text("ir-r-len", c.timings + " timings");
+      text("ir-r-code", c.code);
+      text("ir-r-trunc", c.truncated ? "The signal is longer than the capture buffer: it cannot be saved." : "");
+      $("ir-form").hidden = c.truncated;
+      $("ir-save").hidden = c.truncated;
+      if (!c.truncated) $("ir-name").focus();
+    }
+  }
+
+  function irPoll() {
+    clearTimeout(irLearnTimer);
+    api("GET", "/api/ir/learn").then(function (r) {
+      if (!irLearnSlot) return;
+      if (r.state === "listening") irLearnTimer = setTimeout(irPoll, 1000);
+      if (r.state === "idle") { irCloseLearn(); return; }
+      irShowLearn(r.state, r);
+    }).catch(function () {
+      if (irLearnSlot) irLearnTimer = setTimeout(irPoll, 2000);
+    });
+  }
+
+  function irLearn(n) {
+    var s = slotBySlot(n);
+    irLearnSlot = n;
+    renderSlots();
+    irMessage("");
+    text("ir-learn-title", "Learn slot " + n);
+    $("ir-name").value = s ? s.name : "Slot " + n;
+    $("ir-khz").value = String(s ? s.khz : 38);
+    text("e-ir-name", "");
+    $("ir-name").removeAttribute("aria-invalid");
+    $("ir-learn").hidden = false;
+    irShowLearn("listening", { remaining: 15 });
+    $("ir-learn").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    api("POST", "/api/ir/learn").then(function (r) {
+      irShowLearn(r.state, r);
+      irLearnTimer = setTimeout(irPoll, 1000);
+    }).catch(function (e) {
+      irCloseLearn();
+      irMessage(irError(e, "The device does not answer."), true);
+    });
+  }
+
+  function irCloseLearn() {
+    clearTimeout(irLearnTimer);
+    irLearnSlot = 0;
+    $("ir-learn").hidden = true;
+    renderSlots();
+  }
+
+  $("ir-retry").addEventListener("click", function () { irLearn(irLearnSlot); });
+
+  $("ir-cancel").addEventListener("click", function () {
+    api("POST", "/api/ir/cancel").catch(function () {});
+    irCloseLearn();
+  });
+
+  $("ir-save").addEventListener("click", function () {
+    var name = $("ir-name").value.trim();
+    if (!name || name.length > 20) {
+      text("e-ir-name", "Enter a name of 1 to 20 characters.");
+      $("ir-name").setAttribute("aria-invalid", "true");
+      $("ir-name").focus();
+      return;
+    }
+    var slot = irLearnSlot;
+    $("ir-save").disabled = true;
+    api("POST", "/api/ir/save", { slot: slot, name: name, khz: Number($("ir-khz").value) }).then(function () {
+      $("ir-save").disabled = false;
+      irCloseLearn();
+      irMessage("Slot " + slot + " saved as \u201c" + name + "\u201d.");
+      return irLoad();
+    }).catch(function (e) {
+      $("ir-save").disabled = false;
+      text("e-ir-name", irError(e, "Not saved: the device does not answer."));
+    });
+  });
+
+  function irSend(s, b) {
+    b.disabled = true;
+    b.textContent = "Sending…";
+    api("POST", "/api/ir/send?slot=" + s.slot).then(function () {
+      b.textContent = "Sent";
+      irMessage("\u201c" + s.name + "\u201d sent.");
+    }).catch(function (e) {
+      b.textContent = "Send";
+      irMessage(irError(e, "The device does not answer."), true);
+    }).then(function () {
+      setTimeout(function () { b.disabled = false; b.textContent = "Send"; }, 1200);
+    });
+  }
+
+  function irClear(s) {
+    if (!confirm("Clear slot " + s.slot + " (" + s.name + ")? The stored code is deleted.")) return;
+    api("POST", "/api/ir/clear?slot=" + s.slot).then(function () {
+      irMessage("Slot " + s.slot + " cleared.");
+      return irLoad();
+    }).catch(function (e) { irMessage(irError(e, "The device does not answer."), true); });
+  }
 
   loadStatus();
   loadConfig().catch(function () {

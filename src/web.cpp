@@ -7,7 +7,13 @@
 //   POST /api/restart  restart the device (?mode=ap: in access point mode)
 //   POST /api/reset    erase the configuration, then restart
 //   GET  /api/scan     WiFi networks in range (?refresh=1 starts a new scan)
-//   POST /api/ir/test  send a fixed infrared code (transmitter check, temporary)
+//   GET  /api/ir       infrared slots and learning state
+//   POST /api/ir/learn  start learning (listen for a remote button)
+//   GET  /api/ir/learn  learning state and captured code
+//   POST /api/ir/cancel stop learning, discard the captured code
+//   POST /api/ir/save   save the captured code: {"slot":n,"name":"...","khz":38}
+//   POST /api/ir/send   send a slot (?slot=n)
+//   POST /api/ir/clear  empty a slot (?slot=n)
 //
 // Every request requires HTTP basic authentication
 // (user WEB_USER, password config.web_pwd).
@@ -190,14 +196,73 @@ static void handleScan() {
   sendJson(200, doc);
 }
 
-// Temporary hardware check of the infrared transmitter.
-static void handleIrTest() {
-  if (!authenticate()) return;
-  if (!irSendTest()) {
+// ---- Infrared --------------------------------------------------------------
+// Common checks: login and infrared built into the firmware.
+static bool irRequest() {
+  if (!authenticate()) return false;
+  if (!irEnabled()) {
     sendResult(404, "Infrared is not enabled in this firmware.");
+    return false;
+  }
+  return true;
+}
+
+static void sendIrLearn() {
+  JsonDocument doc;
+  irLearnToJson(doc.to<JsonObject>());
+  sendJson(200, doc);
+}
+
+static void handleIrList() {
+  if (!irRequest()) return;
+  JsonDocument doc;
+  irSlotsToJson(doc["slots"].to<JsonArray>());
+  irLearnToJson(doc["learn"].to<JsonObject>());
+  sendJson(200, doc);
+}
+
+static void handleIrLearnStart() {
+  if (!irRequest()) return;
+  irLearnStart();
+  sendIrLearn();
+}
+
+static void handleIrLearnState() {
+  if (!irRequest()) return;
+  sendIrLearn();
+}
+
+static void handleIrCancel() {
+  if (!irRequest()) return;
+  irLearnCancel();
+  sendResult(200);
+}
+
+static void handleIrSave() {
+  if (!irRequest()) return;
+  JsonDocument in;
+  DeserializationError err = deserializeJson(in, s_server.arg("plain"));
+  if (err || !in.is<JsonObject>()) {
+    sendResult(400, "The request is not valid JSON.");
     return;
   }
-  sendResult(200);
+  const char *error = nullptr;
+  const int code = irSave(in["slot"] | 0, in["name"] | "", in["khz"] | (int)IR_CARRIER_KHZ, &error);
+  sendResult(code, code == 200 ? nullptr : error);
+}
+
+static void handleIrSend() {
+  if (!irRequest()) return;
+  const char *error = nullptr;
+  const int code = irSend(s_server.arg("slot").toInt(), &error);
+  sendResult(code, code == 200 ? nullptr : error);
+}
+
+static void handleIrClear() {
+  if (!irRequest()) return;
+  const char *error = nullptr;
+  const int code = irClear(s_server.arg("slot").toInt(), &error);
+  sendResult(code, code == 200 ? nullptr : error);
 }
 
 static void handleFavicon() {
@@ -224,7 +289,13 @@ void webBegin() {
   s_server.on("/api/restart", HTTP_POST, handleRestart);
   s_server.on("/api/reset",   HTTP_POST, handleReset);
   s_server.on("/api/scan",    HTTP_GET,  handleScan);
-  s_server.on("/api/ir/test", HTTP_POST, handleIrTest);
+  s_server.on("/api/ir",        HTTP_GET,  handleIrList);
+  s_server.on("/api/ir/learn",  HTTP_POST, handleIrLearnStart);
+  s_server.on("/api/ir/learn",  HTTP_GET,  handleIrLearnState);
+  s_server.on("/api/ir/cancel", HTTP_POST, handleIrCancel);
+  s_server.on("/api/ir/save",   HTTP_POST, handleIrSave);
+  s_server.on("/api/ir/send",   HTTP_POST, handleIrSend);
+  s_server.on("/api/ir/clear",  HTTP_POST, handleIrClear);
   s_server.on("/favicon.ico", HTTP_GET,  handleFavicon);
   s_server.onNotFound(handleNotFound);
   s_server.begin();

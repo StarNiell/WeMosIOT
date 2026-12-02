@@ -156,6 +156,7 @@
 #ifndef IR_CARRIER_KHZ
 #define IR_CARRIER_KHZ          38      // default carrier frequency when sending
 #endif
+#define IR_LEARN_TIMEOUT_S      15UL    // learning: time to press the remote button
 #define IR_CAPTURE_BUFFER       1024    // max timings of one capture (long A/C frames)
 #define IR_CAPTURE_TIMEOUT_MS   50      // silence that ends a capture: keeps the
                                         // frames of multi-frame A/C codes together

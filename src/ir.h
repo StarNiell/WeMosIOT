@@ -1,10 +1,30 @@
 // ir.h - infrared receiver (code learning) and transmitter.
+//
+// IR_SLOTS codes are stored on LittleFS, outside the configuration file
+// (a factory reset of the configuration keeps them):
+//   /store/ir-slots.json   name, carrier and description of every slot
+//   /store/ir-<n>.bin      raw timings of slot n (uint16_t, microseconds)
+//
+// Every code is captured and sent as raw timings: the whole frame of the
+// remote is sent back unchanged, whatever the protocol.
 #pragma once
 #include <Arduino.h>
+#include <ArduinoJson.h>
 
-void irBegin();               // configure receiver and transmitter
-void irLoop();                // collect the frames received
+void irBegin();               // receiver, transmitter, stored slots
+void irLoop();                // frames received, learning time-out
 
-// Hardware check of the transmitter: sends a fixed code.
-// Returns false when infrared is not enabled in this firmware.
-bool irSendTest();
+bool irEnabled();             // false when the firmware is built without infrared
+
+// Learning: irLearnStart() listens for IR_LEARN_TIMEOUT_S seconds; the
+// first frame received is kept until it is saved, cancelled or replaced.
+void irLearnStart();
+void irLearnCancel();
+void irLearnToJson(JsonObject out);   // state of the learning
+void irSlotsToJson(JsonArray out);    // description of every slot
+
+// Actions on a slot (1..IR_SLOTS). They return 200 on success, otherwise an
+// HTTP status code with *error set to a message for the user.
+int irSave(int slot, const char *name, int khz, const char **error);  // last capture -> slot
+int irSend(int slot, const char **error);
+int irClear(int slot, const char **error);
