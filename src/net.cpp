@@ -44,6 +44,7 @@ static void startAP() {
   // AP+STA in every case: the station interface is needed to scan networks.
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(AP_SSID, AP_PWD);
+  platform::applyTxPower();
   s_apActive = true;
   LOG("Access point '%s' started, IP %s", AP_SSID, WiFi.softAPIP().toString().c_str());
 }
@@ -51,6 +52,7 @@ static void startAP() {
 static void stopAP() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
+  platform::applyTxPower();
   s_apActive = false;
   LOG("Access point closed");
 }
@@ -64,6 +66,11 @@ static void beginStation() {
 void netBegin(bool configAP) {
   buildHostname();
   WiFi.persistent(false);          // never write WiFi credentials to flash
+#if defined(ESP32) && defined(WIFI_TX_POWER)
+  #define NET_STR2(x) #x
+  #define NET_STR(x)  NET_STR2(x)
+  LOG("WiFi TX power limited: %s", NET_STR(WIFI_TX_POWER));
+#endif
 
   if (configAP || !configHasWifi()) {
     s_mode = NetMode::ConfigAP;
@@ -74,6 +81,7 @@ void netBegin(bool configAP) {
 
   s_mode = NetMode::Station;
   WiFi.mode(WIFI_STA);
+  platform::applyTxPower();
   platform::setHostname(s_hostname);
   WiFi.setAutoReconnect(true);
   LOG("Connecting to WiFi '%s'...", config.wifi_ssid);

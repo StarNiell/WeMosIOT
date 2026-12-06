@@ -12,7 +12,10 @@
 //   GET  /api/ir/learn  learning state and captured code
 //   POST /api/ir/cancel stop learning, discard the captured code
 //   POST /api/ir/save   save the captured code: {"slot":n,"name":"...","khz":38}
-//   POST /api/ir/send   send a slot (?slot=n)
+//   POST /api/ir/send   send a slot (?slot=n); diagnostic options for this send:
+//                       &excess=us (receiver correction), &duty=10..90 (carrier
+//                       duty cycle, ESP32), &loopback=1 (receiver kept on)
+//   GET  /api/ir/raw    raw timings of a slot (?slot=n), for diagnosis
 //   POST /api/ir/clear  empty a slot (?slot=n)
 //
 // Every request requires HTTP basic authentication
@@ -254,8 +257,25 @@ static void handleIrSave() {
 static void handleIrSend() {
   if (!irRequest()) return;
   const char *error = nullptr;
-  const int code = irSend(s_server.arg("slot").toInt(), &error);
+  const int slot = s_server.arg("slot").toInt();
+  IrSendOptions opt = irDefaultSendOptions();
+  if (s_server.hasArg("excess"))   opt.markExcessUs = s_server.arg("excess").toInt();
+  if (s_server.hasArg("duty"))     opt.dutyPercent  = s_server.arg("duty").toInt();
+  if (s_server.hasArg("loopback")) opt.loopback     = s_server.arg("loopback") == "1";
+  const int code = irSendWith(slot, opt, &error);
   sendResult(code, code == 200 ? nullptr : error);
+}
+
+static void handleIrRaw() {
+  if (!irRequest()) return;
+  const char *error = nullptr;
+  JsonDocument doc;
+  const int code = irRawToJson(s_server.arg("slot").toInt(), doc.to<JsonObject>(), &error);
+  if (code != 200) {
+    sendResult(code, error);
+    return;
+  }
+  sendJson(200, doc);
 }
 
 static void handleIrClear() {
@@ -295,6 +315,7 @@ void webBegin() {
   s_server.on("/api/ir/cancel", HTTP_POST, handleIrCancel);
   s_server.on("/api/ir/save",   HTTP_POST, handleIrSave);
   s_server.on("/api/ir/send",   HTTP_POST, handleIrSend);
+  s_server.on("/api/ir/raw",    HTTP_GET,  handleIrRaw);
   s_server.on("/api/ir/clear",  HTTP_POST, handleIrClear);
   s_server.on("/favicon.ico", HTTP_GET,  handleFavicon);
   s_server.onNotFound(handleNotFound);

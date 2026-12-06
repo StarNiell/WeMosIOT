@@ -22,13 +22,20 @@
 
 namespace platform {
 
-// Mount the LittleFS filesystem.
+// Folder of the stored data (configuration, infrared codes).
+#define FS_STORE_DIR "/store"
+
+// Mount the LittleFS filesystem and make sure FS_STORE_DIR exists: on ESP32
+// files cannot be created in a missing folder (a freshly formatted file
+// system is empty), while ESP8266 creates folders by itself.
 inline bool fsBegin() {
 #if defined(ESP8266)
-  return LittleFS.begin();
+  if (!LittleFS.begin()) return false;
 #else
-  return LittleFS.begin(true);   // format on first use
+  if (!LittleFS.begin(true)) return false;   // format on first use
 #endif
+  if (!LittleFS.exists(FS_STORE_DIR)) LittleFS.mkdir(FS_STORE_DIR);
+  return true;
 }
 
 // Unique chip identifier (lower 24 bits of the MAC on ESP32).
@@ -67,5 +74,16 @@ inline void mdnsUpdate() {
 }
 
 inline uint32_t freeHeap() { return ESP.getFreeHeap(); }
+
+// Limit the WiFi transmit power when the build asks for it with
+// WIFI_TX_POWER (ESP32 only), e.g. -DWIFI_TX_POWER=WIFI_POWER_8_5dBm for
+// ESP32-C3 "SuperMini" boards, whose antenna works badly at full power.
+// The ESP32 resets the power at every mode change: call it after each
+// WiFi.mode() / WiFi.softAP().
+inline void applyTxPower() {
+#if defined(ESP32) && defined(WIFI_TX_POWER)
+  WiFi.setTxPower(WIFI_TX_POWER);
+#endif
+}
 
 }  // namespace platform

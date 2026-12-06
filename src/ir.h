@@ -26,7 +26,17 @@ void irSlotsToJson(JsonArray out);    // description of every slot
 // Actions on a slot (1..IR_SLOTS). They return 200 on success, otherwise an
 // HTTP status code with *error set to a message for the user.
 int irSave(int slot, const char *name, int khz, const char **error);  // last capture -> slot
-int irSend(int slot, const char **error);
+int irSend(int slot, const char **error);           // default options
+// Diagnostic options of a single send.
+struct IrSendOptions {
+  int  markExcessUs;   // receiver correction: marks shorter, spaces longer (us)
+  int  dutyPercent;    // carrier duty cycle, 10..90 (ESP32 only)
+  bool loopback;       // keep the receiver on: our own signal is logged
+};
+IrSendOptions irDefaultSendOptions();
+int irSendWith(int slot, const IrSendOptions &opt, const char **error);
+// Raw timings of a slot, for diagnosis: {"slot","khz","protocol","count","raw":[...]}
+int irRawToJson(int slot, JsonObject out, const char **error);
 int irClear(int slot, const char **error);
 
 // MQTT status (type "infrar"):

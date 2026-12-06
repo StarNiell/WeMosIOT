@@ -12,13 +12,15 @@
 
 // ---------------------------------------------------------------------------
 // Features
+// All off by default: every environment of platformio.ini switches on the
+// functions of its board with build_flags (-DCFG_..._ENABLED=1).
 // (still chosen at compile time; they will move to the web configuration)
 // ---------------------------------------------------------------------------
 #ifndef CFG_SWITCH_ENABLED
-#define CFG_SWITCH_ENABLED    1   // on/off output driven by MQTT
+#define CFG_SWITCH_ENABLED    0   // on/off output driven by MQTT
 #endif
 #ifndef CFG_BUTTON_ENABLED
-#define CFG_BUTTON_ENABLED    1   // pulse on the output driven by MQTT
+#define CFG_BUTTON_ENABLED    0   // pulse on the output driven by MQTT
 #endif
 #ifndef CFG_SENSOR_ENABLED
 #define CFG_SENSOR_ENABLED    0   // DHT temperature / humidity
@@ -155,6 +157,10 @@
 #endif
 #ifndef IR_CARRIER_KHZ
 #define IR_CARRIER_KHZ          38      // default carrier frequency when sending
+#endif
+#ifndef IR_MARK_EXCESS_US
+#define IR_MARK_EXCESS_US       0       // receiver correction when sending (us): the
+                                        // receiver lengthens marks and shortens spaces
 #endif
 #define IR_LEARN_TIMEOUT_S      15UL    // learning: time to press the remote button
 #define IR_CAPTURE_BUFFER       1024    // max timings of one capture (long A/C frames)
