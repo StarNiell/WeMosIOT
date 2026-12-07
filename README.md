@@ -21,6 +21,10 @@ The source tree is the same for every board; the differences between the ESP8266
 
 ESP32-C3 "SuperMini" boards: the `esp32c3` environment limits the WiFi transmit power to 8.5 dBm (`-DWIFI_TX_POWER=WIFI_POWER_8_5dBm`), because on many of these boards the access point is invisible or unstable at full power. Remove the flag for C3 boards with a good antenna. If the board keeps rebooting with `invalid header: 0xffffffff`, the flash needs `board_build.flash_mode = dio` (already set).
 
+ESP32 builds are about three times larger than ESP8266 ones (the Arduino core runs on top of ESP-IDF), so the ESP32 environments:
+- use the partition table `min_spiffs.csv` (4 MB flash): two 1.875 MB app partitions, keeping OTA possible, and 128 KB of LittleFS, which is plenty for the configuration and the infrared codes. The default table (1.25 MB per app) is too small once the infrared library is included. Changing the partition table needs a USB upload and recreates the file system: configuration and infrared codes on that board are lost.
+- pin the pioarduino platform to a release (Arduino core 3.3.13, ESP-IDF 5.5), so every PC builds with the same core. The `stable` download URL always fetches the newest release, which since November 2026 is core 4.x; move to a newer release on purpose and check the size reported by the build.
+
 ### Pins
 
 Pins are defined in `src/defaults.h` and can be overridden per environment from `platformio.ini` (see [Build options](#build-options)).
