@@ -8,13 +8,16 @@
 // Firmware identity
 // ---------------------------------------------------------------------------
 #define FW_NAME     "IOT eXperience"
-#define FW_VERSION  "1.3.1"
+#define FW_VERSION  "1.4.0"
 
 // ---------------------------------------------------------------------------
 // Features
-// All off by default: every environment of platformio.ini switches on the
-// functions of its board with build_flags (-DCFG_..._ENABLED=1).
-// (still chosen at compile time; they will move to the web configuration)
+// Every function is built into the firmware and switched on or off from the
+// web page (stored in /store/config.json). The values below only apply to a
+// configuration saved by an older firmware, which has no functions: such a
+// device keeps the functions it was built with. All off by default;
+// platformio.ini sets them per environment (-DCFG_..._ENABLED=1).
+// CFG_FAKE_SENSOR stays a build option (test firmware only).
 // ---------------------------------------------------------------------------
 #ifndef CFG_SWITCH_ENABLED
 #define CFG_SWITCH_ENABLED    0   // on/off output driven by MQTT
@@ -23,7 +26,7 @@
 #define CFG_BUTTON_ENABLED    0   // pulse on the output driven by MQTT
 #endif
 #ifndef CFG_SENSOR_ENABLED
-#define CFG_SENSOR_ENABLED    0   // DHT temperature / humidity
+#define CFG_SENSOR_ENABLED    0   // temperature / humidity: AHT10/AHT20 or DHT11/DHT22
 #endif
 #ifndef CFG_FAKE_SENSOR
 #define CFG_FAKE_SENSOR       0   // random sensor values, for testing
@@ -48,6 +51,14 @@
   #endif
   #ifndef PIN_SENSOR
   #define PIN_SENSOR       2    // D4  DHT data (boot pin)
+  #endif
+  // AHT10 / AHT20 (I2C): no free pair of pins on the D1 mini yet, so the
+  // sensor is looked for only when the build sets both pins.
+  #ifndef PIN_I2C_SDA
+  #define PIN_I2C_SDA      -1
+  #endif
+  #ifndef PIN_I2C_SCL
+  #define PIN_I2C_SCL      -1
   #endif
   #ifndef PIN_MANUAL
   #define PIN_MANUAL       14   // D5  local push button (not used yet)
@@ -81,7 +92,15 @@
   #define PIN_CONTACT      7
   #endif
   #ifndef PIN_SENSOR
-  #define PIN_SENSOR       3
+  #define PIN_SENSOR       3    // DHT data
+  #endif
+  // AHT10 / AHT20 (I2C). GPIO20 / GPIO21 are the UART0 pins, free when the
+  // serial runs on the native USB (the boot messages still toggle GPIO21).
+  #ifndef PIN_I2C_SDA
+  #define PIN_I2C_SDA      20
+  #endif
+  #ifndef PIN_I2C_SCL
+  #define PIN_I2C_SCL      21
   #endif
   #ifndef PIN_MANUAL
   #define PIN_MANUAL       10
@@ -178,5 +197,7 @@
 #define OFFLINE_RESTART_S       600UL   // offline (WiFi or MQTT) for this long -> restart (0 = never)
 #define STATUS_INTERVAL_S       60UL    // default period of the status messages
 #define PULSE_MS                1000UL  // button / infrared pulse length
+#define AHT_PERIOD_MS           10000UL // AHT10/AHT20: one measurement every 10 s
+                                        // (the last one is sent with the status)
 #define NTP_SERVER_1            "pool.ntp.org"
 #define NTP_SERVER_2            "time.google.com"

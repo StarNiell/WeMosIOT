@@ -6,12 +6,17 @@
 //
 // The infrared status also carries "slots": the names of the stored codes
 // ("" for an empty slot). Its value is the last slot sent (0 = none).
+//
+// The functions are chosen in the configuration (config.out_mode, fn_...).
+// Temperature / humidity sensor, found at start-up: an AHT10 / AHT20 on the
+// I2C pins if one answers, otherwise a DHT11 / DHT22 on PIN_SENSOR.
 #include "devices.h"
 
 #include <ArduinoJson.h>
 #include <DHTesp.h>
 #include <time.h>
 
+#include "aht.h"
 #include "config.h"
 #include "defaults.h"
 #include "ir.h"
@@ -25,7 +30,13 @@ static const char *TYPE_SENSOR  = "sensor";
 static const char *TYPE_CONTACT = "contact";
 static const char *TYPE_INFRAR  = "infrar";
 
-static DHTesp   s_dht;
+enum class SensorKind : uint8_t { None, Fake, Aht, Dht, Missing };
+
+static DHTesp     s_dht;
+static SensorKind s_sensor     = SensorKind::None;
+static float      s_ahtT       = NAN, s_ahtH = NAN;   // last AHT measurement
+static uint32_t   s_ahtNext    = 0;                   // next measurement start
+static uint32_t   s_ahtReadAt  = 0;                   // 0 = no measurement running
 static uint32_t s_statusIntervalS = STATUS_INTERVAL_S;
 static uint32_t s_lastStatus      = 0;
 static bool     s_lastContactHigh = true;
@@ -135,26 +146,100 @@ static void publishInfrared(const char *status = "ok") {
 // ---------------------------------------------------------------------------
 // Output (shared by switch and button)
 // ---------------------------------------------------------------------------
+static bool outputUsed() { return config.out_mode != OutputMode::None; }
+
 static void setOutput(bool on) {
+  if (!outputUsed()) return;
   digitalWrite(PIN_OUTPUT, on ? HIGH : LOW);
   digitalWrite(PIN_LED_RED, on ? HIGH : LOW);
 }
 
-bool devicesOutputState() { return digitalRead(PIN_OUTPUT) == HIGH; }
+bool devicesOutputState() { return outputUsed() && digitalRead(PIN_OUTPUT) == HIGH; }
 
 // ---------------------------------------------------------------------------
 // Sensor
 // ---------------------------------------------------------------------------
-static void publishSensor() {
-  float t, h;
+const char *devicesSensorModel() {
+  switch (s_sensor) {
+    case SensorKind::Fake:    return "simulated";
+    case SensorKind::Aht:     return "AHT10/AHT20";
+    case SensorKind::Dht:     return s_dht.getModel() == DHTesp::DHT11 ? "DHT11" : "DHT22";
+    case SensorKind::Missing: return "not found";
+    default:                  return "";
+  }
+}
+
+// Find the sensor: AHT on the I2C pins first, then DHT on PIN_SENSOR.
+static void sensorBegin() {
   if (CFG_FAKE_SENSOR) {
+    s_sensor = SensorKind::Fake;
+  } else if (PIN_I2C_SDA >= 0 && PIN_I2C_SCL >= 0 && ahtBegin(PIN_I2C_SDA, PIN_I2C_SCL)) {
+    s_sensor = SensorKind::Aht;
+    // First measurement now (setup), so that the first status has a value.
+    float t, h;
+    if (ahtStart()) {
+      delay(AHT_MEASURE_MS);
+      if (ahtRead(t, h)) { s_ahtT = t; s_ahtH = h; }
+    }
+    s_ahtNext = millis() + AHT_PERIOD_MS;
+  } else {
+    // DHTesp tries a DHT22 and falls back to DHT11 when it does not answer;
+    // a DHT11 needs 1 s before the first reading, which tells if one is there.
+    s_dht.setup(PIN_SENSOR, DHTesp::AUTO_DETECT);
+    if (s_dht.getModel() == DHTesp::DHT11) {
+      delay(1100);
+      s_dht.getTempAndHumidity();
+    }
+    // "Missing" only when nothing answered as DHT22 nor as DHT11; the
+    // readings go on in any case, a failed one is sent as 0.
+    s_sensor = (s_dht.getModel() == DHTesp::DHT11 && s_dht.getStatus() == DHTesp::ERROR_TIMEOUT)
+               ? SensorKind::Missing : SensorKind::Dht;
+  }
+  if (s_sensor == SensorKind::Aht)
+    LOG("Sensor: AHT10/AHT20 on I2C (SDA GPIO%d, SCL GPIO%d)", PIN_I2C_SDA, PIN_I2C_SCL);
+  else if (s_sensor == SensorKind::Missing)
+    LOG("Sensor: none found (no AHT on I2C, no DHT on GPIO%d)", PIN_SENSOR);
+  else
+    LOG("Sensor: %s on GPIO%d", devicesSensorModel(), PIN_SENSOR);
+}
+
+// AHT: one measurement every AHT_PERIOD_MS, without blocking the loop.
+static void sensorLoop(uint32_t now) {
+  if (s_sensor != SensorKind::Aht) return;
+  if (s_ahtReadAt) {
+    if ((int32_t)(now - s_ahtReadAt) < 0) return;
+    float t, h;
+    if (ahtRead(t, h)) { s_ahtT = t; s_ahtH = h; }
+    else { s_ahtT = NAN; s_ahtH = NAN; }
+    s_ahtReadAt = 0;
+    s_ahtNext = now + AHT_PERIOD_MS;
+  } else if ((int32_t)(now - s_ahtNext) >= 0) {
+    if (ahtStart()) {
+      s_ahtReadAt = now + AHT_MEASURE_MS;
+      if (s_ahtReadAt == 0) s_ahtReadAt = 1;
+    } else {
+      s_ahtT = NAN; s_ahtH = NAN;
+      s_ahtNext = now + AHT_PERIOD_MS;
+    }
+  }
+}
+
+// A missing or failed reading is sent as 0, as before.
+static void publishSensor() {
+  float t = NAN, h = NAN;
+  if (s_sensor == SensorKind::Fake) {
     t = random(0, 600) / 10.0f;
     h = random(0, 1000) / 10.0f;
-  } else {
+  } else if (s_sensor == SensorKind::Aht) {
+    t = s_ahtT;
+    h = s_ahtH;
+  } else if (s_sensor == SensorKind::Dht || s_sensor == SensorKind::Missing) {
     TempAndHumidity th = s_dht.getTempAndHumidity();
-    t = isnan(th.temperature) ? 0.0f : th.temperature;
-    h = isnan(th.humidity)    ? 0.0f : th.humidity;
+    t = th.temperature;
+    h = th.humidity;
   }
+  if (isnan(t)) t = 0.0f;
+  if (isnan(h)) h = 0.0f;
   publishState(TYPE_SENSOR, t, "°C", 1, h, "%RH", 1);
 }
 
@@ -170,24 +255,24 @@ static void publishContact() {
 // Command execution
 // ---------------------------------------------------------------------------
 static void execute(const Command &cmd) {
-  if (CFG_SWITCH_ENABLED && strcmp(cmd.type, TYPE_SWITCH) == 0) {
+  if (config.out_mode == OutputMode::Switch && strcmp(cmd.type, TYPE_SWITCH) == 0) {
     if (cmd.value < 0) return;
     setOutput(cmd.value > 0);
     LOG("Switch %s", cmd.value > 0 ? "ON" : "OFF");
     publishState(TYPE_SWITCH, cmd.value > 0 ? 1 : 0, "state", 0);
-  } else if (CFG_BUTTON_ENABLED && strcmp(cmd.type, TYPE_BUTTON) == 0) {
+  } else if (config.out_mode == OutputMode::Button && strcmp(cmd.type, TYPE_BUTTON) == 0) {
     setOutput(true);
     LOG("Button pulse started");
     publishState(TYPE_BUTTON, 1, "state", 0);
     s_buttonPulseEnd = millis() + PULSE_MS;
     if (s_buttonPulseEnd == 0) s_buttonPulseEnd = 1;
-  } else if (CFG_SENSOR_ENABLED && strcmp(cmd.type, TYPE_SENSOR) == 0) {
+  } else if (config.fn_sensor && strcmp(cmd.type, TYPE_SENSOR) == 0) {
     if (cmd.value > 1) {
       s_statusIntervalS = cmd.value;
       LOG("Status interval set to %lu s", (unsigned long)s_statusIntervalS);
     }
     publishSensor();
-  } else if (CFG_INFRARED_ENABLED && strcmp(cmd.type, TYPE_INFRAR) == 0) {
+  } else if (config.fn_infrared && strcmp(cmd.type, TYPE_INFRAR) == 0) {
     // value 1..IR_SLOTS: send that slot; 0 or missing: nothing to send.
     // The status is always published again, so the app gets an answer.
     const char *error = nullptr;
@@ -206,29 +291,40 @@ static void execute(const Command &cmd) {
 // ---------------------------------------------------------------------------
 // Public functions
 // ---------------------------------------------------------------------------
-void devicesBegin() {
-  pinMode(PIN_OUTPUT, OUTPUT);
+void devicesBeginLeds() {
   pinMode(PIN_LED_RED, OUTPUT);
   pinMode(PIN_LED_GREEN, OUTPUT);
-  setOutput(false);
-  if (CFG_CONTACT_ENABLED) {
+  digitalWrite(PIN_LED_RED, LOW);
+  digitalWrite(PIN_LED_GREEN, LOW);
+}
+
+void devicesBegin() {
+  // The output pin is driven only when a switch or button uses it.
+  if (outputUsed()) {
+    pinMode(PIN_OUTPUT, OUTPUT);
+    setOutput(false);
+  }
+  if (config.fn_contact) {
     pinMode(PIN_CONTACT, INPUT_PULLUP);
     s_lastContactHigh = digitalRead(PIN_CONTACT) == HIGH;
   }
-  if (CFG_SENSOR_ENABLED && !CFG_FAKE_SENSOR) {
-    s_dht.setup(PIN_SENSOR, DHTesp::AUTO_DETECT);
+  if (config.fn_sensor) sensorBegin();
+}
+
+// Status of every enabled function.
+static void publishAll() {
+  if (config.out_mode == OutputMode::Switch) publishState(TYPE_SWITCH, devicesOutputState() ? 1 : 0, "state", 0);
+  if (config.out_mode == OutputMode::Button) publishState(TYPE_BUTTON, devicesOutputState() ? 1 : 0, "state", 0);
+  if (config.fn_sensor)  publishSensor();
+  if (config.fn_contact) publishContact();
+  if (config.fn_infrared) {
+    irTakeChanged();
+    publishInfrared();
   }
 }
 
 void devicesOnMqttConnected() {
-  if (CFG_SWITCH_ENABLED)  publishState(TYPE_SWITCH, devicesOutputState() ? 1 : 0, "state", 0);
-  if (CFG_BUTTON_ENABLED)  publishState(TYPE_BUTTON, devicesOutputState() ? 1 : 0, "state", 0);
-  if (CFG_SENSOR_ENABLED)  publishSensor();
-  if (CFG_CONTACT_ENABLED) publishContact();
-  if (CFG_INFRARED_ENABLED) {
-    irTakeChanged();
-    publishInfrared();
-  }
+  publishAll();
   s_lastStatus = millis();
 }
 
@@ -251,11 +347,14 @@ void devicesLoop() {
     publishState(TYPE_BUTTON, 0, "state", 0);
   }
 
+  // AHT measurements
+  if (config.fn_sensor) sensorLoop(now);
+
   // Infrared slots changed from the web page (learn, clear, send)
-  if (CFG_INFRARED_ENABLED && mqttConnected() && irTakeChanged()) publishInfrared();
+  if (config.fn_infrared && mqttConnected() && irTakeChanged()) publishInfrared();
 
   // Contact change
-  if (CFG_CONTACT_ENABLED) {
+  if (config.fn_contact) {
     bool high = digitalRead(PIN_CONTACT) == HIGH;
     if (high != s_lastContactHigh) publishContact();
   }
@@ -263,10 +362,6 @@ void devicesLoop() {
   // Periodic status
   if (mqttConnected() && now - s_lastStatus >= s_statusIntervalS * 1000UL) {
     s_lastStatus = now;
-    if (CFG_SENSOR_ENABLED)  publishSensor();
-    if (CFG_CONTACT_ENABLED) publishContact();
-    if (CFG_SWITCH_ENABLED)  publishState(TYPE_SWITCH, devicesOutputState() ? 1 : 0, "state", 0);
-    if (CFG_BUTTON_ENABLED)  publishState(TYPE_BUTTON, devicesOutputState() ? 1 : 0, "state", 0);
-    if (CFG_INFRARED_ENABLED) publishInfrared();
+    publishAll();
   }
 }

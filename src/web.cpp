@@ -110,11 +110,12 @@ static void handleStatus() {
   mqtt["connected"] = mqttConnected();
 
   JsonObject fn = doc["functions"].to<JsonObject>();
-  fn["switch"]  = (bool)CFG_SWITCH_ENABLED;
-  fn["button"]  = (bool)CFG_BUTTON_ENABLED;
-  fn["sensor"]  = (bool)CFG_SENSOR_ENABLED;
-  fn["contact"] = (bool)CFG_CONTACT_ENABLED;
-  fn["infrared"] = (bool)CFG_INFRARED_ENABLED;
+  fn["switch"]   = config.out_mode == OutputMode::Switch;
+  fn["button"]   = config.out_mode == OutputMode::Button;
+  fn["sensor"]   = config.fn_sensor;
+  fn["contact"]  = config.fn_contact;
+  fn["infrared"] = config.fn_infrared;
+  if (config.fn_sensor) doc["sensor"] = devicesSensorModel();
 
   sendJson(200, doc);
 }
@@ -200,11 +201,11 @@ static void handleScan() {
 }
 
 // ---- Infrared --------------------------------------------------------------
-// Common checks: login and infrared built into the firmware.
+// Common checks: login and infrared enabled on this device.
 static bool irRequest() {
   if (!authenticate()) return false;
   if (!irEnabled()) {
-    sendResult(404, "Infrared is not enabled in this firmware.");
+    sendResult(404, "Infrared is not enabled on this device.");
     return false;
   }
   return true;

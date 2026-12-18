@@ -89,20 +89,23 @@ void setup() {
   LOG("");
   LOG("%s v%s (%s, chip %06X)", FW_NAME, FW_VERSION, PLATFORM_NAME, (unsigned)platform::chipId());
 
-  devicesBegin();
-  bool configMode = configModeRequested();
-
+  // The configuration is read first, so that the output pin of a switch or
+  // button is driven (off) before the boot window.
+  devicesBeginLeds();
   if (!platform::fsBegin()) LOG("LittleFS mount failed");
+  configRemoveLegacyFiles();
+  configLoad();
+  devicesBegin();                // the functions chosen in the configuration
+
+  bool configMode = configModeRequested();
   if (configTakeApBootRequest()) {
     LOG("Access point mode requested from the web page");
     configMode = true;
   }
-  configRemoveLegacyFiles();
-  configLoad();
 
   netBegin(configMode);
   webBegin();
-  irBegin();                     // active in every mode (also access point)
+  irBegin();                     // if enabled: active in every mode (also access point)
   if (netMode() == NetMode::Station) {
     mqttBegin(devicesQueueCommand, devicesOnMqttConnected);
   }

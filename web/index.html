@@ -98,6 +98,11 @@ select {
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 input[aria-invalid="true"] { border-color: var(--danger); }
 .row { display: grid; grid-template-columns: 1fr 7rem; gap: 12px; }
+#func-output { width: 100%; }
+label.check { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; margin: 12px 0 0; }
+label.check input { width: auto; margin: 3px 0 0; flex: none; }
+label.check b { font-weight: 600; }
+label.check small { display: block; color: var(--muted); font-size: .88rem; }
 .pwd { position: relative; }
 .pwd input { padding-right: 4.5rem; }
 .pwd button {
@@ -251,6 +256,22 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     <input id="topic-pub" name="topic-pub" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="err" id="e-topic-pub"></div>
 
+    <h2>Functions</h2>
+    <p class="hint">What is connected to this device. Every function enabled here is a device in the app.</p>
+    <label for="func-output">Output (relay)</label>
+    <select id="func-output" name="func-output">
+      <option value="none">None</option>
+      <option value="switch">Switch: stays on or off</option>
+      <option value="button">Button: short pulse</option>
+    </select>
+    <div class="err" id="e-func-output"></div>
+    <label class="check"><input type="checkbox" id="func-sensor"><span><b>Temperature and humidity sensor</b><small>AHT10 / AHT20 or DHT11 / DHT22, found at start-up.</small></span></label>
+    <div class="err" id="e-func-sensor"></div>
+    <label class="check"><input type="checkbox" id="func-contact"><span><b>Contact input</b><small>Door, window or any dry contact.</small></span></label>
+    <div class="err" id="e-func-contact"></div>
+    <label class="check"><input type="checkbox" id="func-infrared"><span><b>Infrared</b><small>Learns and sends remote control codes. Switching it off keeps the stored codes.</small></span></label>
+    <div class="err" id="e-func-infrared"></div>
+
     <h2>Page password</h2>
     <p class="hint">Protects this page. User name: <span class="mono">admin</span>. Leave empty to keep the current password.</p>
     <label for="web-pwd">New password</label>
@@ -333,6 +354,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
   var $ = function (id) { return document.getElementById(id); };
   var FIELDS = ["wifi-ssid", "wifi-pwd", "mqtt-server", "mqtt-port", "mqtt-username",
                 "mqtt-pwd", "device-uid", "topic-sub", "topic-pub", "web-pwd"];
+  var FUNCS = ["func-sensor", "func-contact", "func-infrared"];   // check boxes
   var status = null;
   var pollTimer = null;
   var stored = {};          // configuration as read from the device
@@ -375,7 +397,8 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
       : (s.wifi.ssid ? "not connected to " + s.wifi.ssid : "not configured"));
     text("p-mqtt", !s.mqtt.server ? "not configured"
       : s.mqtt.server + ":" + s.mqtt.port + (s.mqtt.connected ? ", connected" : ", not connected"));
-    var f = Object.keys(s.functions).filter(function (k) { return s.functions[k]; });
+    var f = Object.keys(s.functions).filter(function (k) { return s.functions[k]; })
+      .map(function (k) { return k === "sensor" && s.sensor ? "sensor (" + s.sensor + ")" : k; });
     text("p-func", f.length ? f.join(", ") : "none");
     text("p-fw", s.firmware + " on " + s.platform + ", up " + formatUptime(s.uptime) +
       ", " + Math.round(s.heap / 1024) + " KB free");
@@ -427,6 +450,8 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
           el.value = c[k] === undefined ? "" : c[k];
         }
       });
+      $("func-output").value = c["func-output"] || "none";
+      FUNCS.forEach(function (k) { $(k).checked = !!c[k]; });
       updateWifiPassword();
     });
   }
@@ -525,7 +550,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
   $("wifi-ssid").addEventListener("input", updateWifiPassword);
 
   function clearErrors() {
-    FIELDS.concat(["web-pwd2"]).forEach(function (k) {
+    FIELDS.concat(["web-pwd2", "func-output"], FUNCS).forEach(function (k) {
       text("e-" + k, "");
       $(k).removeAttribute("aria-invalid");
     });
@@ -600,6 +625,8 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
       return;
     }
     c["mqtt-port"] = Number(c["mqtt-port"]);
+    c["func-output"] = $("func-output").value;
+    FUNCS.forEach(function (k) { c[k] = $(k).checked; });
     ["wifi-pwd", "mqtt-pwd", "web-pwd"].forEach(function (k) { if (!c[k]) delete c[k]; });
     $("btn-save").disabled = true;
     text("save-msg", "Saving…");

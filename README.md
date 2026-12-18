@@ -34,6 +34,7 @@ Pins are defined in `src/defaults.h` and can be overridden per environment from 
 | Output (relay) | D2 | 4 | 6 | used by *switch* and *button* |
 | Contact input | D3 | 0 | 7 | pull-up; D3 is a boot pin on ESP8266 |
 | DHT sensor | D4 | 2 | 3 | DHT11/DHT22 auto-detected; D4 is a boot pin on ESP8266 |
+| AHT sensor, I2C SDA / SCL | – | – | 20 / 21 | AHT10/AHT20 powered at **3.3 V**; ESP8266: only if the build sets `PIN_I2C_SDA` / `PIN_I2C_SCL` |
 | Local push button | D5 | 14 | 10 | reserved, not used yet |
 | Infrared receiver | D6 | 12 | 4 | demodulating module (VS1838B, TSOP382xx...) powered at **3.3 V** |
 | Infrared LED | D7 | 13 | 5 | through an NPN transistor (see [Infrared](#infrared)) |
@@ -43,16 +44,21 @@ Pins are defined in `src/defaults.h` and can be overridden per environment from 
 
 ## Functions
 
-Functions are still selected **at compile time** (see [Build options](#build-options)); they will move to the web configuration in a later step. **All functions are off by default**: each environment of `platformio.ini` switches on the ones of its board. The web page shows which functions are active.
+Every function is built into the firmware and **switched on or off from the web page** (section *Functions*); the device restarts to apply the change. One firmware per board family serves every device, whatever is connected to it.
 
-| Option | MQTT type | Default | Description |
-|---|---|---|---|
-| `CFG_SWITCH_ENABLED` | `switch` | off | on/off output |
-| `CFG_BUTTON_ENABLED` | `button` | off | 1 s pulse on the output |
-| `CFG_SENSOR_ENABLED` | `sensor` | off | temperature (°C) and humidity (%RH) from a DHT |
-| `CFG_CONTACT_ENABLED` | `contact` | off | dry contact state (door, window...) |
-| `CFG_INFRARED_ENABLED` | `infrar` | off | infrared code learning and sending (see [Infrared](#infrared)) |
-| `CFG_FAKE_SENSOR` | – | off | random sensor values, for testing |
+| Function | MQTT type | Description |
+|---|---|---|
+| Output: switch | `switch` | on/off output |
+| Output: button | `button` | 1 s pulse on the output |
+| Temperature and humidity sensor | `sensor` | temperature (°C) and humidity (%RH) |
+| Contact input | `contact` | dry contact state (door, window...) |
+| Infrared | `infrar` | infrared code learning and sending (see [Infrared](#infrared)) |
+
+Switch and button share the output pin, so the output is *none*, *switch* or *button*.
+
+**Sensor.** At start-up the device looks for an AHT10 / AHT20 on the I2C pins; if none answers, it uses a DHT11 / DHT22 on the DHT pin (the DHT model is detected too: connect the sensor before powering the device). The model found is shown in the status panel of the page. The AHT is measured every 10 s; a missing sensor is sent as 0.
+
+**Devices updated from an older firmware** keep the functions they were built with (`CFG_..._ENABLED` in `platformio.ini`) until the configuration is saved from the page. A new device starts with the same build defaults (see [Build options](#build-options)).
 
 ### Infrared
 
@@ -124,7 +130,8 @@ The page shows the state of the device (with the two LEDs as they are on the boa
 - the Wi-Fi network, chosen from the networks in range or typed by hand (hidden networks);
 - the MQTT broker;
 - device ID and topics;
-- the password of the page.
+- the password of the page;
+- the functions of the device.
 
 **Save and restart** validates the values, saves them and restarts the device. Password fields left empty keep the stored password, with one exception: when you choose a different Wi-Fi network and leave its password empty, the network is treated as open.
 
@@ -169,7 +176,7 @@ The configuration is stored on LittleFS in `/store/config.json` (never served by
 
 | Key | Description | Default |
 |---|---|---|
-| `config-version` | format version (current: 2) | – |
+| `config-version` | format version (current: 3) | – |
 | `wifi-ssid`, `wifi-pwd` | WiFi network | – |
 | `mqtt-server`, `mqtt-port` | MQTT broker (empty server = no MQTT) | –, `1883` |
 | `mqtt-username`, `mqtt-pwd` | broker credentials (optional) | – |
@@ -177,8 +184,10 @@ The configuration is stored on LittleFS in `/store/config.json` (never served by
 | `topic-sub` | commands topic | `iotx/in` |
 | `topic-pub` | root of the status topics | `iotx/out` |
 | `web-pwd` | password of the web page | `iotxadmin` |
+| `func-output` | output: `none`, `switch`, `button` | build options |
+| `func-sensor`, `func-contact`, `func-infrared` | functions on (`true`) or off | build options |
 
-Files written by firmware 1.0 (no `config-version`) are read as they are and converted at the next save. The files of the old page (`index.html`, `index.static`, `css/`, `js/`) are removed from LittleFS at start-up.
+Files written by firmware 1.0 (no `config-version`) are read as they are and converted at the next save. Files of version 1 and 2 have no functions: the device uses the functions it was built with, and the next save writes them as version 3. The files of the old page (`index.html`, `index.static`, `css/`, `js/`) are removed from LittleFS at start-up.
 
 `data/store/config.json` in this repository is only a template: **never commit real credentials**.
 
@@ -266,16 +275,16 @@ Write each flag without spaces around `=`; text values need escaped quotes (`\".
 
 ### Functions (`1` on, `0` off)
 
-All default to `0`. Current environments: `d1_mini` switches on every function (test device, sensor simulated); `esp32c3` only infrared.
+The functions are chosen from the web page. These flags only set the functions of a device whose configuration has none yet: a new device, or one updated from a firmware older than 1.4. All default to `0`. Current environments: `d1_mini` and `esp32c3` switch on infrared only.
 
 | Flag | Default | Description |
 |---|---|---|
-| `CFG_SWITCH_ENABLED` | 0 | on/off output |
+| `CFG_SWITCH_ENABLED` | 0 | on/off output (wins over the button if both are set) |
 | `CFG_BUTTON_ENABLED` | 0 | 1 s pulse on the output |
-| `CFG_SENSOR_ENABLED` | 0 | DHT temperature / humidity |
-| `CFG_FAKE_SENSOR` | 0 | random sensor values, for testing |
+| `CFG_SENSOR_ENABLED` | 0 | temperature / humidity |
 | `CFG_CONTACT_ENABLED` | 0 | contact input |
 | `CFG_INFRARED_ENABLED` | 0 | infrared learning / sending |
+| `CFG_FAKE_SENSOR` | 0 | random sensor values, for testing (build option only) |
 
 ### Pins (GPIO numbers)
 
@@ -284,6 +293,8 @@ All default to `0`. Current environments: `d1_mini` switches on every function (
 | `PIN_OUTPUT` | 4 (D2) | 6 |
 | `PIN_CONTACT` | 0 (D3) | 7 |
 | `PIN_SENSOR` | 2 (D4) | 3 |
+| `PIN_I2C_SDA` | -1 (none) | 20 |
+| `PIN_I2C_SCL` | -1 (none) | 21 |
 | `PIN_MANUAL` | 14 (D5) | 10 |
 | `PIN_IR_RECV` | 12 (D6) | 4 |
 | `PIN_IR_SEND` | 13 (D7) | 5 |
@@ -324,6 +335,7 @@ src/
   net.h/.cpp            WiFi, access point, mDNS, time sync
   mqttlink.h/.cpp       MQTT connection and commands
   devices.h/.cpp        device functions and status messages
+  aht.h/.cpp            AHT10 / AHT20 sensor (I2C)
   ir.h/.cpp             infrared receiver and transmitter
   web.h/.cpp            web server and JSON API
   web_assets.h          generated from web/index.html (not in git)
@@ -340,7 +352,7 @@ data/store/config.json  configuration template for new devices (uploadfs)
 | 1 | PlatformIO, modular structure, non-blocking loop, web server always on, automatic access point, mDNS, IP in the payload | done |
 | 2 | JSON API and new configuration page (password editable, automatic restart) | done |
 | 3 | WiFi network selection from a scan | **done** |
-| 4 | Functions and pins configurable from the web page ("Advanced" section) | |
+| 4 | Functions and pins configurable from the web page ("Advanced" section) | functions done (4a); pins (4b) and timings (4c) to do |
 | 5 | Smart features (see below) | |
 | 6 | Remaining fixes and clean-up | |
 
