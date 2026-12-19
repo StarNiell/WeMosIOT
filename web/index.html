@@ -150,6 +150,10 @@ button:disabled { opacity: .55; cursor: default; }
 .savebar .msg.bad { color: var(--danger); }
 .device-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
 button.small { padding: 6px 14px; font-size: .88rem; }
+.fw-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; }
+.fw-row input[type=file] { flex: 1; min-width: 12rem; padding: 8px; }
+progress { width: 100%; height: 10px; margin-top: 10px; accent-color: var(--accent); }
+progress[hidden] { display: none; }
 
 /* Infrared slots */
 .slots { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
@@ -323,6 +327,15 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     </div>
   </section>
 
+  <h2>Firmware update</h2>
+  <p class="hint">Current firmware: <span class="mono" id="fw-current">–</span>. Choose the <span class="mono">firmware.bin</span> built for this board (in <span class="mono">.pio/build/&lt;environment&gt;/</span>). The configuration and the infrared codes are kept.</p>
+  <div class="fw-row">
+    <input type="file" id="fw-file" accept=".bin,application/octet-stream" aria-label="Firmware file">
+    <button class="primary" type="button" id="btn-fw" disabled>Update</button>
+  </div>
+  <progress id="fw-progress" max="100" value="0" hidden></progress>
+  <div class="ir-msg" id="fw-msg" role="status"></div>
+
   <h2>Device</h2>
   <p class="hint">Resetting erases every setting: the device restarts as the access point <span class="mono" id="ap-ssid">–</span>.</p>
   <div class="device-actions">
@@ -403,6 +416,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     text("p-fw", s.firmware + " on " + s.platform + ", up " + formatUptime(s.uptime) +
       ", " + Math.round(s.heap / 1024) + " KB free");
     text("ap-ssid", s.ap.ssid);
+    text("fw-current", s.firmware + " (" + s.platform + ")");
     $("btn-restart-ap").hidden = config;
     $("btn-restart").textContent = config ? "Restart in normal mode" : "Restart";
     text("footer", "Chip " + s.chip + ", MAC " + s.mac);
@@ -667,6 +681,61 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
         "Connect this phone or computer to the Wi-Fi network " + ssid +
         ", then open http://192.168.4.1. To return to normal operation, save the settings or press Restart in normal mode.");
     }).catch(function () { alert("The device does not answer."); });
+  });
+
+  // ---- Firmware update ----------------------------------------------------
+  // XMLHttpRequest instead of fetch: it reports the upload progress.
+  function fwMessage(msg, bad) {
+    text("fw-msg", msg);
+    $("fw-msg").className = "ir-msg" + (bad ? " bad" : "");
+  }
+
+  $("fw-file").addEventListener("change", function () {
+    var f = this.files[0];
+    $("btn-fw").disabled = !f;
+    if (f && !/\.bin$/i.test(f.name)) fwMessage("The file should be a .bin firmware image.", true);
+    else fwMessage(f ? f.name + ", " + Math.round(f.size / 1024) + " KB" : "", false);
+  });
+
+  $("btn-fw").addEventListener("click", function () {
+    var f = $("fw-file").files[0];
+    if (!f) return;
+    if (!confirm("Update the firmware with " + f.name + "? The device restarts when it is done.")) return;
+    var bar = $("fw-progress");
+    var form = new FormData();
+    form.append("firmware", f, f.name);
+    var xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/update");
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable) bar.value = Math.round(e.loaded * 100 / e.total);
+    };
+    xhr.onload = function () {
+      var r = {};
+      try { r = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status === 200 && r.ok) {
+        showOverlay("Firmware updated, restarting", "The page reloads by itself when the device is back.");
+        waitForDevice();
+      } else {
+        done();
+        fwMessage("Not updated: " + (r.error || "the device answered " + xhr.status + ".") +
+          " The current firmware is still running.", true);
+      }
+    };
+    xhr.onerror = function () {
+      done();
+      fwMessage("Not updated: the device does not answer. The current firmware is still running.", true);
+    };
+    function done() {
+      bar.hidden = true;
+      $("btn-fw").disabled = false;
+      $("fw-file").disabled = false;
+    }
+    bar.value = 0;
+    bar.hidden = false;
+    $("btn-fw").disabled = true;
+    $("fw-file").disabled = true;
+    fwMessage("Sending " + f.name + "… keep this page open.", false);
+    xhr.send(form);
   });
 
   $("btn-reset").addEventListener("click", function () {

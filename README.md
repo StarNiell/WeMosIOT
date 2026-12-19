@@ -145,6 +145,15 @@ The page also offers three device actions:
 | **Restart in access point mode** | the same as activating the configuration pin at power on: nothing is erased, and the device stays in configuration mode until you save or press *Restart in normal mode* |
 | **Reset to factory settings** | erases the configuration; the device restarts as an access point |
 
+### Firmware update from the browser (OTA)
+
+Section **Firmware update** of the page: choose the `firmware.bin` built for the board (`.pio/build/<environment>/firmware.bin`, e.g. `esp32c3` or `d1_mini`) and press **Update**. The device restarts with the new firmware and the page reloads by itself; the configuration and the infrared codes on LittleFS are kept. It works in normal operation and in access point mode.
+
+- A file built for another chip is refused (the device checks the image header: ESP8266 entry point, ESP32 chip id).
+- The new firmware is written to the free application area and used only when it is complete and verified: an interrupted or damaged transfer leaves the current firmware running.
+- Space: ESP32-C3 has two 1.875 MB application areas. On the D1 mini (`eagle.flash.4m2m.ld`) the application area is about 1 MB and must hold the running firmware and the new one, so OTA works while the firmware stays below about 510 KB (1.5.0: about 490 KB). The layout cannot grow without erasing the stored configuration.
+- The file system (`uploadfs`) cannot be updated this way: it would erase the configuration.
+
 The page (`web/index.html`) is compressed and **embedded in the firmware** by `tools/embed_web.py`, which PlatformIO runs before every build. Flashing the firmware updates the page; the configuration on LittleFS is not touched.
 
 ### JSON API
@@ -167,6 +176,7 @@ All endpoints require the same login as the page.
 | `POST` | `/api/ir/send` | sends a slot: `?slot=1`. Diagnostic options, for that send only: `&excess=<us>` receiver correction (marks shorter, spaces longer), `&duty=<10..90>` carrier duty cycle (ESP32), `&loopback=1` keeps the receiver on so that the device logs its own signal (e.g. reflected by a sheet of paper) |
 | `GET` | `/api/ir/raw` | raw timings of a slot (`?slot=1`), in microseconds, for diagnosis |
 | `POST` | `/api/ir/clear` | empties a slot: `?slot=1` |
+| `POST` | `/api/update` | new firmware: multipart upload of `firmware.bin`, then restart |
 
 Errors return `{"ok": false, "error": "<message>", "field": "<key>"}` with HTTP status 400 or 500.
 
@@ -352,8 +362,8 @@ data/store/config.json  configuration template for new devices (uploadfs)
 | 1 | PlatformIO, modular structure, non-blocking loop, web server always on, automatic access point, mDNS, IP in the payload | done |
 | 2 | JSON API and new configuration page (password editable, automatic restart) | done |
 | 3 | WiFi network selection from a scan | **done** |
-| 4 | Functions and pins configurable from the web page ("Advanced" section) | functions done (4a); pins (4b) and timings (4c) to do |
-| 5 | Smart features (see below) | |
+| 4 | Functions and pins configurable from the web page ("Advanced" section) | functions done (4a); pins (4b) and timings (4c) on hold |
+| 5 | Smart features (see below) | firmware update from the browser done |
 | 6 | Remaining fixes and clean-up | |
 
 Brought forward because it was needed sooner: **infrared** learning and sending, from the web page and over MQTT (type `infrar`) — done. Next for infrared: more slots, codes generated per brand / model.
@@ -361,7 +371,7 @@ Brought forward because it was needed sooner: **infrared** learning and sending,
 Smart features planned for step 5:
 - captive portal
 - status panel
-- firmware update from the browser (OTA)
+- firmware update from the browser (OTA) — **done**
 - unique access point name
 - test buttons
 - local push button

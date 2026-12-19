@@ -17,6 +17,9 @@
 //                       duty cycle, ESP32), &loopback=1 (receiver kept on)
 //   GET  /api/ir/raw    raw timings of a slot (?slot=n), for diagnosis
 //   POST /api/ir/clear  empty a slot (?slot=n)
+//   POST /api/update    new firmware (multipart file upload of firmware.bin),
+//                       then restart; the configuration and the infrared
+//                       codes on LittleFS are kept
 //
 // Every request requires HTTP basic authentication
 // (user WEB_USER, password config.web_pwd).
@@ -33,6 +36,12 @@
 #include "net.h"
 #include "platform.h"
 #include "web_assets.h"
+
+#if defined(ESP32)
+  #include <Update.h>
+#else
+  #include <Updater.h>
+#endif
 
 static WebServerClass s_server(80);
 static uint32_t s_restartAt = 0;          // millis() of a scheduled restart, 0 = none
@@ -286,6 +295,119 @@ static void handleIrClear() {
   sendResult(code, code == 200 ? nullptr : error);
 }
 
+// ---- Firmware update ------------------------------------------------------
+// The new firmware is written to the free application area while it is
+// received; the device switches to it at the next restart only if the image
+// is complete and verified, otherwise it keeps the current firmware.
+static bool   s_updAuthorized = false;
+static bool   s_updStarted    = false;   // Update.begin() succeeded
+static bool   s_updHeaderSeen = false;
+static String s_updError;                // empty = no error so far
+
+static String updateErrorText() {
+#if defined(ESP32)
+  return String(Update.errorString());
+#else
+  return Update.getErrorString();
+#endif
+}
+
+static void updateAbort() {
+  if (!s_updStarted) return;
+#if defined(ESP32)
+  Update.abort();
+#else
+  Update.end(false);
+#endif
+  s_updStarted = false;
+}
+
+// The first bytes of the file must be an application image for this chip.
+// ESP8266: magic 0xE9, entry point in the IRAM (0x4010xxxx).
+// ESP32 family: magic 0xE9, chip id (bytes 12-13) of this chip.
+static bool imageForThisChip(const uint8_t *b, size_t len) {
+  if (len < 16 || b[0] != 0xE9) return false;
+#if defined(ESP32)
+  #if defined(CONFIG_IDF_FIRMWARE_CHIP_ID)
+  const uint16_t chip = (uint16_t)(b[12] | (b[13] << 8));
+  return chip == CONFIG_IDF_FIRMWARE_CHIP_ID;
+  #else
+  return true;
+  #endif
+#else
+  return b[7] == 0x40 && b[6] == 0x10;
+#endif
+}
+
+static void handleUpdateUpload() {
+  HTTPUpload &up = s_server.upload();
+
+  if (up.status == UPLOAD_FILE_START) {
+    s_updAuthorized = s_server.authenticate(WEB_USER, config.web_pwd);
+    s_updStarted = false;
+    s_updHeaderSeen = false;
+    s_updError = "";
+    if (!s_updAuthorized) return;
+    LOG("Firmware update: receiving %s", up.filename.c_str());
+#if defined(ESP32)
+    const size_t space = UPDATE_SIZE_UNKNOWN;
+#else
+    const size_t space = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
+#endif
+    if (!Update.begin(space, U_FLASH)) {
+      s_updError = "The update cannot start: " + updateErrorText();
+      return;
+    }
+    s_updStarted = true;
+
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (!s_updStarted || s_updError.length()) return;
+    if (!s_updHeaderSeen) {
+      s_updHeaderSeen = true;
+      if (!imageForThisChip(up.buf, up.currentSize)) {
+        s_updError = "This file is not a firmware for this device (" PLATFORM_NAME
+                     "). Choose the firmware.bin built for its environment.";
+        updateAbort();
+        return;
+      }
+    }
+    if (Update.write(up.buf, up.currentSize) != up.currentSize) {
+      s_updError = "Writing failed: " + updateErrorText() +
+                   ". The firmware may be too large for this device.";
+      updateAbort();
+    }
+
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (!s_updStarted || s_updError.length()) return;
+    if (!s_updHeaderSeen) {
+      s_updError = "The file is empty.";
+      updateAbort();
+    } else if (!Update.end(true)) {
+      s_updError = "The firmware is not valid: " + updateErrorText();
+      s_updStarted = false;
+    } else {
+      LOG("Firmware update: %u bytes written", (unsigned)up.totalSize);
+    }
+
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    s_updError = "The transfer was interrupted.";
+    updateAbort();
+  }
+}
+
+static void handleUpdateDone() {
+  if (!s_updAuthorized && !authenticate()) return;
+  if (!s_updStarted && s_updError.length() == 0) s_updError = "No firmware file received.";
+  if (s_updError.length()) {
+    LOG("Firmware update failed: %s", s_updError.c_str());
+    sendResult(400, s_updError.c_str());
+    return;
+  }
+  sendResult(200);
+  LOG("Firmware updated from the web page: restarting");
+  scheduleRestart();
+}
+
 static void handleFavicon() {
   s_server.send(204, "image/x-icon", "");
 }
@@ -318,6 +440,7 @@ void webBegin() {
   s_server.on("/api/ir/send",   HTTP_POST, handleIrSend);
   s_server.on("/api/ir/raw",    HTTP_GET,  handleIrRaw);
   s_server.on("/api/ir/clear",  HTTP_POST, handleIrClear);
+  s_server.on("/api/update",  HTTP_POST, handleUpdateDone, handleUpdateUpload);
   s_server.on("/favicon.ico", HTTP_GET,  handleFavicon);
   s_server.onNotFound(handleNotFound);
   s_server.begin();
