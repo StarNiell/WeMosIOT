@@ -119,8 +119,8 @@ static void handleStatus() {
   mqtt["connected"] = mqttConnected();
 
   JsonObject fn = doc["functions"].to<JsonObject>();
-  fn["switch"]   = config.out_mode == OutputMode::Switch;
-  fn["button"]   = config.out_mode == OutputMode::Button;
+  fn["switch"]   = config.fn_switch;
+  fn["button"]   = config.fn_button;
   fn["sensor"]   = config.fn_sensor;
   fn["contact"]  = config.fn_contact;
   fn["infrared"] = config.fn_infrared;

@@ -54,7 +54,7 @@ Every function is built into the firmware and **switched on or off from the web 
 | Contact input | `contact` | dry contact state (door, window...) |
 | Infrared | `infrar` | infrared code learning and sending (see [Infrared](#infrared)) |
 
-Switch and button share the output pin, so the output is *none*, *switch* or *button*.
+Switch and button drive the same output pin (relay) and can be enabled together: the app then shows two widgets for the same relay, one for each behaviour. The switch reports the output state; the button reports `1` while its pulse runs. A switch command cancels a running pulse, and the end of a pulse switches the output off.
 
 **Sensor.** At start-up the device looks for an AHT10 / AHT20 on the I2C pins; if none answers, it uses a DHT11 / DHT22 on the DHT pin (the DHT model is detected too: connect the sensor before powering the device). The model found is shown in the status panel of the page. The AHT is measured every 10 s; a missing sensor is sent as 0.
 
@@ -194,8 +194,7 @@ The configuration is stored on LittleFS in `/store/config.json` (never served by
 | `topic-sub` | commands topic | `iotx/in` |
 | `topic-pub` | root of the status topics | `iotx/out` |
 | `web-pwd` | password of the web page | `iotxadmin` |
-| `func-output` | output: `none`, `switch`, `button` | build options |
-| `func-sensor`, `func-contact`, `func-infrared` | functions on (`true`) or off | build options |
+| `func-switch`, `func-button`, `func-sensor`, `func-contact`, `func-infrared` | functions on (`true`) or off | build options |
 
 Files written by firmware 1.0 (no `config-version`) are read as they are and converted at the next save. Files of version 1 and 2 have no functions: the device uses the functions it was built with, and the next save writes them as version 3. The files of the old page (`index.html`, `index.static`, `css/`, `js/`) are removed from LittleFS at start-up.
 
@@ -289,7 +288,7 @@ The functions are chosen from the web page. These flags only set the functions o
 
 | Flag | Default | Description |
 |---|---|---|
-| `CFG_SWITCH_ENABLED` | 0 | on/off output (wins over the button if both are set) |
+| `CFG_SWITCH_ENABLED` | 0 | on/off output |
 | `CFG_BUTTON_ENABLED` | 0 | 1 s pulse on the output |
 | `CFG_SENSOR_ENABLED` | 0 | temperature / humidity |
 | `CFG_CONTACT_ENABLED` | 0 | contact input |

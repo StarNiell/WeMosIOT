@@ -7,7 +7,11 @@
 // The infrared status also carries "slots": the names of the stored codes
 // ("" for an empty slot). Its value is the last slot sent (0 = none).
 //
-// The functions are chosen in the configuration (config.out_mode, fn_...).
+// The functions are chosen in the configuration (config.fn_...).
+// Switch and button drive the same output (relay) and can be enabled together:
+// the app then has two widgets for it. The switch state is the output state;
+// the button state is 1 while its pulse runs. A switch command cancels a
+// running pulse, and the end of a pulse switches the output off.
 // Temperature / humidity sensor, found at start-up: an AHT10 / AHT20 on the
 // I2C pins if one answers, otherwise a DHT11 / DHT22 on PIN_SENSOR.
 #include "devices.h"
@@ -146,7 +150,7 @@ static void publishInfrared(const char *status = "ok") {
 // ---------------------------------------------------------------------------
 // Output (shared by switch and button)
 // ---------------------------------------------------------------------------
-static bool outputUsed() { return config.out_mode != OutputMode::None; }
+static bool outputUsed() { return config.fn_switch || config.fn_button; }
 
 static void setOutput(bool on) {
   if (!outputUsed()) return;
@@ -155,6 +159,11 @@ static void setOutput(bool on) {
 }
 
 bool devicesOutputState() { return outputUsed() && digitalRead(PIN_OUTPUT) == HIGH; }
+
+static bool pulseRunning() { return s_buttonPulseEnd != 0; }
+
+static void publishSwitch() { publishState(TYPE_SWITCH, devicesOutputState() ? 1 : 0, "state", 0); }
+static void publishButton() { publishState(TYPE_BUTTON, pulseRunning() ? 1 : 0, "state", 0); }
 
 // ---------------------------------------------------------------------------
 // Sensor
@@ -255,17 +264,23 @@ static void publishContact() {
 // Command execution
 // ---------------------------------------------------------------------------
 static void execute(const Command &cmd) {
-  if (config.out_mode == OutputMode::Switch && strcmp(cmd.type, TYPE_SWITCH) == 0) {
+  if (config.fn_switch && strcmp(cmd.type, TYPE_SWITCH) == 0) {
     if (cmd.value < 0) return;
+    if (pulseRunning()) {                      // the switch takes over the output
+      s_buttonPulseEnd = 0;
+      LOG("Button pulse cancelled by the switch");
+      publishButton();
+    }
     setOutput(cmd.value > 0);
     LOG("Switch %s", cmd.value > 0 ? "ON" : "OFF");
-    publishState(TYPE_SWITCH, cmd.value > 0 ? 1 : 0, "state", 0);
-  } else if (config.out_mode == OutputMode::Button && strcmp(cmd.type, TYPE_BUTTON) == 0) {
+    publishSwitch();
+  } else if (config.fn_button && strcmp(cmd.type, TYPE_BUTTON) == 0) {
     setOutput(true);
-    LOG("Button pulse started");
-    publishState(TYPE_BUTTON, 1, "state", 0);
     s_buttonPulseEnd = millis() + PULSE_MS;
     if (s_buttonPulseEnd == 0) s_buttonPulseEnd = 1;
+    LOG("Button pulse started");
+    publishButton();
+    if (config.fn_switch) publishSwitch();
   } else if (config.fn_sensor && strcmp(cmd.type, TYPE_SENSOR) == 0) {
     if (cmd.value > 1) {
       s_statusIntervalS = cmd.value;
@@ -313,8 +328,8 @@ void devicesBegin() {
 
 // Status of every enabled function.
 static void publishAll() {
-  if (config.out_mode == OutputMode::Switch) publishState(TYPE_SWITCH, devicesOutputState() ? 1 : 0, "state", 0);
-  if (config.out_mode == OutputMode::Button) publishState(TYPE_BUTTON, devicesOutputState() ? 1 : 0, "state", 0);
+  if (config.fn_switch) publishSwitch();
+  if (config.fn_button) publishButton();
   if (config.fn_sensor)  publishSensor();
   if (config.fn_contact) publishContact();
   if (config.fn_infrared) {
@@ -344,7 +359,8 @@ void devicesLoop() {
     s_buttonPulseEnd = 0;
     setOutput(false);
     LOG("Button pulse ended");
-    publishState(TYPE_BUTTON, 0, "state", 0);
+    publishButton();
+    if (config.fn_switch) publishSwitch();
   }
 
   // AHT measurements

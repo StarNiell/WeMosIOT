@@ -6,13 +6,12 @@
 // Version of the stored configuration format.
 //   1  firmware <= 1.0: no "config-version" key
 //   2  firmware 1.1+:   adds "config-version" and "web-pwd"
-//   3  firmware 1.4+:   adds the functions ("func-output", "func-sensor",
-//                       "func-contact", "func-infrared"); older files get
-//                       the functions the firmware was built with
+//   3  firmware 1.4+:   adds the functions ("func-switch", "func-button",
+//                       "func-sensor", "func-contact", "func-infrared");
+//                       older files get the functions the firmware was
+//                       built with. (The first 1.4 test builds wrote
+//                       "func-output": none / switch / button; it is still read.)
 #define CONFIG_VERSION 3
-
-// Use of the output pin: the switch and the button share it.
-enum class OutputMode : uint8_t { None = 0, Switch = 1, Button = 2 };
 
 struct Config {
   char     wifi_ssid[33];
@@ -26,14 +25,15 @@ struct Config {
   char     topic_pub[64];
   char     web_pwd[33];
   // Functions of the device (changed from the web page, applied at restart)
-  OutputMode out_mode;
+  // Switch and button drive the same output pin; both can be enabled, and
+  // the app then shows two widgets for the same relay.
+  bool     fn_switch;
+  bool     fn_button;
   bool     fn_sensor;
   bool     fn_contact;
   bool     fn_infrared;
 };
 
-// Name of an output mode for the JSON API: "none", "switch", "button".
-const char *outputModeName(OutputMode m);
 
 extern Config config;
 

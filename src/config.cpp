@@ -23,29 +23,14 @@ static void copyValue(char *dst, size_t size, JsonVariantConst src, const char *
 // the firmware was built with (CFG_..._ENABLED in platformio.ini), so an
 // updated device goes on working as before.
 // ---------------------------------------------------------------------------
-static OutputMode builtOutputMode() {
-  if (CFG_SWITCH_ENABLED) return OutputMode::Switch;   // switch wins if both are set
-  if (CFG_BUTTON_ENABLED) return OutputMode::Button;
-  return OutputMode::None;
-}
-
-const char *outputModeName(OutputMode m) {
-  switch (m) {
-    case OutputMode::Switch: return "switch";
-    case OutputMode::Button: return "button";
-    default:                 return "none";
-  }
-}
-
-// "none" / "switch" / "button" -> mode; false for any other value.
-static bool parseOutputMode(const char *name, OutputMode &out) {
-  for (OutputMode m : {OutputMode::None, OutputMode::Switch, OutputMode::Button}) {
-    if (strcmp(name, outputModeName(m)) == 0) {
-      out = m;
-      return true;
-    }
-  }
-  return false;
+// Switch and button of a file written by the first 1.4 test builds, which
+// had a single "func-output" choice. Returns false if the key is missing.
+static bool readOldOutput(JsonVariantConst v, bool &sw, bool &bt) {
+  const char *mode = v | "";
+  if (!*mode) return false;
+  sw = strcmp(mode, "switch") == 0;
+  bt = strcmp(mode, "button") == 0;
+  return true;
 }
 
 void configLoad() {
@@ -78,7 +63,10 @@ void configLoad() {
   copyValue(config.web_pwd,       sizeof(config.web_pwd),       doc["web-pwd"],       DEFAULT_WEB_PWD);
   if (config.mqtt_port == 0) config.mqtt_port = DEFAULT_MQTT_PORT;
 
-  if (!parseOutputMode(doc["func-output"] | "", config.out_mode)) config.out_mode = builtOutputMode();
+  bool sw = CFG_SWITCH_ENABLED, bt = CFG_BUTTON_ENABLED;
+  readOldOutput(doc["func-output"], sw, bt);
+  config.fn_switch   = doc["func-switch"]   | sw;
+  config.fn_button   = doc["func-button"]   | bt;
   config.fn_sensor   = doc["func-sensor"]   | (bool)CFG_SENSOR_ENABLED;
   config.fn_contact  = doc["func-contact"]  | (bool)CFG_CONTACT_ENABLED;
   config.fn_infrared = doc["func-infrared"] | (bool)CFG_INFRARED_ENABLED;
@@ -87,8 +75,9 @@ void configLoad() {
   LOG("Config v%d: wifi='%s' mqtt=%s:%u user='%s' uid='%s' sub='%s' pub='%s'",
       version, config.wifi_ssid, config.mqtt_server, config.mqtt_port, config.mqtt_username,
       config.device_uid, config.topic_sub, config.topic_pub);
-  LOG("Functions%s: output=%s sensor=%d contact=%d infrared=%d",
-      doc["func-output"].isNull() ? " (as built)" : "", outputModeName(config.out_mode),
+  const bool asBuilt = doc["func-switch"].isNull() && doc["func-output"].isNull();
+  LOG("Functions%s: switch=%d button=%d sensor=%d contact=%d infrared=%d",
+      asBuilt ? " (as built)" : "", config.fn_switch, config.fn_button,
       config.fn_sensor, config.fn_contact, config.fn_infrared);
 }
 
@@ -105,7 +94,8 @@ bool configSave() {
   doc["topic-sub"]      = config.topic_sub;
   doc["topic-pub"]      = config.topic_pub;
   doc["web-pwd"]        = config.web_pwd;
-  doc["func-output"]    = outputModeName(config.out_mode);
+  doc["func-switch"]    = config.fn_switch;
+  doc["func-button"]    = config.fn_button;
   doc["func-sensor"]    = config.fn_sensor;
   doc["func-contact"]   = config.fn_contact;
   doc["func-infrared"]  = config.fn_infrared;
@@ -158,7 +148,8 @@ void configToJson(JsonObject out) {
   out["topic-sub"]      = config.topic_sub;
   out["topic-pub"]      = config.topic_pub;
   out["web-pwd-set"]    = true;
-  out["func-output"]    = outputModeName(config.out_mode);
+  out["func-switch"]    = config.fn_switch;
+  out["func-button"]    = config.fn_button;
   out["func-sensor"]    = config.fn_sensor;
   out["func-contact"]   = config.fn_contact;
   out["func-infrared"]  = config.fn_infrared;
@@ -284,13 +275,8 @@ bool configFromJson(JsonObjectConst in, String &field, String &error) {
     strlcpy(c.web_pwd, pwd, sizeof(c.web_pwd));
   }
 
-  if (!in["func-output"].isNull()) {
-    const char *mode = in["func-output"].is<const char *>() ? in["func-output"].as<const char *>() : "";
-    if (!parseOutputMode(mode, c.out_mode)) {
-      field = "func-output"; error = "Choose none, switch or button.";
-      return false;
-    }
-  }
+  if (!readBool(in, "func-switch",   c.fn_switch,   field, error)) return false;
+  if (!readBool(in, "func-button",   c.fn_button,   field, error)) return false;
   if (!readBool(in, "func-sensor",   c.fn_sensor,   field, error)) return false;
   if (!readBool(in, "func-contact",  c.fn_contact,  field, error)) return false;
   if (!readBool(in, "func-infrared", c.fn_infrared, field, error)) return false;
