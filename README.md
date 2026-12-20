@@ -14,7 +14,7 @@ These devices were built together with **[IoteXperience](https://github.com/Star
 | Board | PlatformIO env | Status |
 |---|---|---|
 | WeMos D1 / D1 mini (ESP8266, 4 MB flash) | `d1_mini` | in service |
-| ESP32-C3 (generic C series profile) | `esp32c3` | experimental, builds, not tested on hardware |
+| ESP32-C3 (generic C series profile) | `esp32c3` | tested on ESP32-C3 SuperMini boards (infrared, AHT10) |
 | ESP32-C6 (generic C series profile) | `esp32c6` | experimental, builds, not tested on hardware |
 
 The source tree is the same for every board; the differences between the ESP8266 and ESP32 cores are isolated in `src/platform.h`. Each chip family needs its own binary.
