@@ -83,6 +83,8 @@ The codes are stored on LittleFS outside the configuration file, so **a factory 
 
 Every frame received is also described on the serial monitor (protocol, bits, timings, fingerprint), which helps to compare buttons.
 
+Protocol names: codes are always stored and sent as raw timings, so the protocol name is only informative. To leave room for OTA, the `d1_mini` build decodes only common protocols (NEC, Samsung, Sony, RC5, RC6, Panasonic, LG, JVC, Sharp; the `DECODE_*` flags in `platformio.ini`): any other remote shows as "Unknown" but is learned and sent in the same way. The ESP32 builds decode every protocol of the IRremoteESP8266 library.
+
 Over MQTT (type `infrar`) the app sends a stored code with `{"device_id": "infrar-<uid>", "value": n}` (n = slot number). The status message carries the name of every slot and the last slot sent; it is published again after every learn, clear or send, also when made from the web page (see [MQTT protocol](#mqtt-protocol)).
 
 ## Operating modes
@@ -151,7 +153,7 @@ Section **Firmware update** of the page: choose the `firmware.bin` built for the
 
 - A file built for another chip is refused (the device checks the image header: ESP8266 entry point, ESP32 chip id).
 - The new firmware is written to the free application area and used only when it is complete and verified: an interrupted or damaged transfer leaves the current firmware running.
-- Space: ESP32-C3 has two 1.875 MB application areas. On the D1 mini (`eagle.flash.4m2m.ld`) the application area is about 1 MB and must hold the running firmware and the new one, so OTA works while the firmware stays below about 510 KB (1.5.0: about 490 KB). The layout cannot grow without erasing the stored configuration.
+- Space: ESP32-C3 has two 1.875 MB application areas. On the D1 mini (`eagle.flash.4m2m.ld`) the application area is about 1 MB and must hold the running firmware and the new one, so OTA works while the firmware stays below about 510 KB (1.5.0: about 450 KB, with the reduced infrared decoders described in [Infrared](#infrared)). The layout cannot grow without erasing the stored configuration.
 - The file system (`uploadfs`) cannot be updated this way: it would erase the configuration.
 
 The page (`web/index.html`) is compressed and **embedded in the firmware** by `tools/embed_web.py`, which PlatformIO runs before every build. Flashing the firmware updates the page; the configuration on LittleFS is not touched.
