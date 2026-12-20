@@ -10,4 +10,8 @@ using MqttConnectedHandler = void (*)();
 void mqttBegin(MqttCommandHandler onCommand, MqttConnectedHandler onConnected);
 void mqttLoop();
 bool mqttConnected();
+// Publishes "offline" on the availability topic and disconnects: call it
+// before a planned restart (the broker sends the Last Will only when the
+// connection is lost).
+void mqttGoOffline();
 bool mqttPublish(const char *topic, const char *payload, bool retained = true);

@@ -451,6 +451,7 @@ void webLoop() {
   s_server.handleClient();
   if (s_restartAt && (int32_t)(millis() - s_restartAt) >= 0) {
     LOG("Restarting...");
+    mqttGoOffline();
     delay(100);
     ESP.restart();
   }

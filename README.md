@@ -239,6 +239,17 @@ The value is the last code sent, not the actual state of the appliance (which ca
 
 The state of every enabled function is published when the device connects to the broker, and then periodically (default every 60 s).
 
+### Online / offline status (Last Will)
+Topic: `<first segment of topic-pub>/status/<device-uid>` (e.g. `iotx/status/999`), **retained**, QoS 1. It is kept outside `<topic-pub>` on purpose: IotxApp turns every message under `iotx/out/#` into a device. `device_id` is the bare uid, because the status belongs to the board, not to one function.
+
+| When | Payload |
+|---|---|
+| The device connects to the broker | `{"device_id": "999", "status": "online", "ip": "192.168.1.50", "fw": "1.5.0"}` |
+| The device disappears (power loss, WiFi lost) | `{"device_id": "999", "status": "offline"}`, sent by the broker as Last Will, about 20 s later (1.5 × the 15 s keep-alive) |
+| Planned restart (configuration saved, firmware update, restart, reset) | the same `offline` message, published by the device before restarting |
+
+If the broker restricts topics per user (ACL), allow the devices to publish on `iotx/status/#`.
+
 ### Commands received by the device
 Topic: `<topic-sub>` (e.g. `iotx/in`). `device_id` must match `<type>-<device-uid>` exactly.
 
@@ -362,7 +373,7 @@ data/store/config.json  configuration template for new devices (uploadfs)
 | 2 | JSON API and new configuration page (password editable, automatic restart) | done |
 | 3 | WiFi network selection from a scan | **done** |
 | 4 | Functions and pins configurable from the web page ("Advanced" section) | functions done (4a); pins (4b) and timings (4c) on hold |
-| 5 | Smart features (see below) | firmware update from the browser done |
+| 5 | Smart features (see below) | firmware update from the browser and online/offline status done |
 | 6 | Remaining fixes and clean-up | |
 
 Brought forward because it was needed sooner: **infrared** learning and sending, from the web page and over MQTT (type `infrar`) — done. Next for infrared: more slots, codes generated per brand / model.
@@ -375,6 +386,6 @@ Smart features planned for step 5:
 - test buttons
 - local push button
 - state restore after a power loss
-- online/offline status (MQTT Last Will) on `iotx/status/<uid>`
+- online/offline status (MQTT Last Will) on `iotx/status/<uid>` — **done**
 
 The MQTT format stays compatible with [IotxApp](https://github.com/StarNiell/IoteXperience/tree/main/IotxApp); it will be revised together with the [IoteXperience](https://github.com/StarNiell/IoteXperience) server.

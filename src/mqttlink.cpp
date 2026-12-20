@@ -56,6 +56,25 @@ void mqttBegin(MqttCommandHandler onCommand, MqttConnectedHandler onConnected) {
   s_client.setCallback(onMessage);
 }
 
+// Availability topic: "<first segment of topic-pub>/status/<uid>", e.g.
+// "iotx/status/001". It stays outside topic-pub on purpose: IotxApp turns
+// every message under "iotx/out/#" into a device.
+static void statusTopic(char *out, size_t size) {
+  const char *pub = config.topic_pub;
+  size_t len = strcspn(pub, "/");
+  if (len == 0) { pub = "iotx"; len = 4; }
+  snprintf(out, size, "%.*s/status/%s", (int)len, pub, config.device_uid);
+}
+
+static void statusPayload(char *out, size_t size, bool online) {
+  if (online) {
+    snprintf(out, size, "{\"device_id\":\"%s\",\"status\":\"online\",\"ip\":\"%s\",\"fw\":\"%s\"}",
+             config.device_uid, netIp().c_str(), FW_VERSION);
+  } else {
+    snprintf(out, size, "{\"device_id\":\"%s\",\"status\":\"offline\"}", config.device_uid);
+  }
+}
+
 static void tryConnect() {
   s_lastAttempt = millis();
   s_attempted   = true;
@@ -63,9 +82,19 @@ static void tryConnect() {
   const char *user = config.mqtt_username[0] ? config.mqtt_username : nullptr;
   const char *pwd  = config.mqtt_username[0] ? config.mqtt_pwd      : nullptr;
 
-  // The client id is the device uid, as in the previous firmware.
-  if (s_client.connect(config.device_uid, user, pwd)) {
+  char topic[96];
+  char will[96];
+  statusTopic(topic, sizeof(topic));
+  statusPayload(will, sizeof(will), false);
+
+  // The client id is the device uid, as in the previous firmware. The broker
+  // publishes the Last Will (retained) when the device disappears without
+  // disconnecting, i.e. about 1.5 keep-alive periods after it is gone.
+  if (s_client.connect(config.device_uid, user, pwd, topic, 1, true, will)) {
     LOG("MQTT: connected to %s:%u as '%s'", config.mqtt_server, config.mqtt_port, config.device_uid);
+    char online[160];
+    statusPayload(online, sizeof(online), true);
+    mqttPublish(topic, online, true);
     s_client.subscribe(config.topic_sub);
     LOG("MQTT: subscribed to '%s'", config.topic_sub);
     if (s_onConnected) s_onConnected();
@@ -85,6 +114,18 @@ void mqttLoop() {
 }
 
 bool mqttConnected() { return s_client.connected(); }
+
+void mqttGoOffline() {
+  if (!s_client.connected()) return;
+  char topic[96];
+  char payload[96];
+  statusTopic(topic, sizeof(topic));
+  statusPayload(payload, sizeof(payload), false);
+  mqttPublish(topic, payload, true);
+  // A clean disconnect does not trigger the Last Will: the message above
+  // replaces it for planned restarts.
+  s_client.disconnect();
+}
 
 bool mqttPublish(const char *topic, const char *payload, bool retained) {
   if (!s_client.connected()) return false;
