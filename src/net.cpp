@@ -22,6 +22,8 @@ static uint32_t s_lostSince      = 0;   // millis() when the WiFi was lost
 static uint32_t s_connectedSince = 0;   // millis() when the WiFi came back
 static uint32_t s_lastBegin      = 0;   // millis() of the last WiFi.begin()
 static char     s_hostname[32]   = "";
+static char     s_apSsid[33]     = "";
+static bool     s_apDefaultPwd   = false;
 
 // Scan state
 static bool          s_scanRunning = false;
@@ -40,13 +42,25 @@ static void buildHostname() {
   }
 }
 
+// "IOTX-<uid>"; "IOTX-<chip id>" while no WiFi is configured.
+static void buildApSsid() {
+  if (configHasWifi()) {
+    snprintf(s_apSsid, sizeof(s_apSsid), "%s%s", AP_SSID_PREFIX, config.device_uid);
+  } else {
+    snprintf(s_apSsid, sizeof(s_apSsid), "%s%06X", AP_SSID_PREFIX,
+             (unsigned)(platform::chipId() & 0xFFFFFF));
+  }
+}
+
 static void startAP() {
   // AP+STA in every case: the station interface is needed to scan networks.
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(AP_SSID, AP_PWD);
+  WiFi.softAP(s_apSsid, s_apDefaultPwd ? AP_PWD : config.ap_pwd);
   platform::applyTxPower();
   s_apActive = true;
-  LOG("Access point '%s' started, IP %s", AP_SSID, WiFi.softAPIP().toString().c_str());
+  LOG("Access point '%s' started (%s password), IP %s", s_apSsid,
+      s_apDefaultPwd || configApPwdIsDefault() ? "default" : "custom",
+      WiFi.softAPIP().toString().c_str());
 }
 
 static void stopAP() {
@@ -63,8 +77,11 @@ static void beginStation() {
   s_staRetrying = true;
 }
 
+void netUseDefaultApPassword() { s_apDefaultPwd = true; }
+
 void netBegin(bool configAP) {
   buildHostname();
+  buildApSsid();
   WiFi.persistent(false);          // never write WiFi credentials to flash
 #if defined(ESP32) && defined(WIFI_TX_POWER)
   #define NET_STR2(x) #x
@@ -167,6 +184,7 @@ String netIp() {
 }
 
 const char *netHostname() { return s_hostname; }
+const char *netApSsid()   { return s_apSsid; }
 
 // ---------------------------------------------------------------------------
 // WiFi scan

@@ -61,6 +61,8 @@ void configLoad() {
   copyValue(config.topic_sub,     sizeof(config.topic_sub),     doc["topic-sub"],     DEFAULT_TOPIC_SUB);
   copyValue(config.topic_pub,     sizeof(config.topic_pub),     doc["topic-pub"],     DEFAULT_TOPIC_PUB);
   copyValue(config.web_pwd,       sizeof(config.web_pwd),       doc["web-pwd"],       DEFAULT_WEB_PWD);
+  copyValue(config.ap_pwd,        sizeof(config.ap_pwd),        doc["ap-pwd"],        AP_PWD);
+  if (strlen(config.ap_pwd) < 8) strlcpy(config.ap_pwd, AP_PWD, sizeof(config.ap_pwd));
   if (config.mqtt_port == 0) config.mqtt_port = DEFAULT_MQTT_PORT;
 
   bool sw = CFG_SWITCH_ENABLED, bt = CFG_BUTTON_ENABLED;
@@ -94,6 +96,7 @@ bool configSave() {
   doc["topic-sub"]      = config.topic_sub;
   doc["topic-pub"]      = config.topic_pub;
   doc["web-pwd"]        = config.web_pwd;
+  doc["ap-pwd"]         = config.ap_pwd;
   doc["func-switch"]    = config.fn_switch;
   doc["func-button"]    = config.fn_button;
   doc["func-sensor"]    = config.fn_sensor;
@@ -131,6 +134,10 @@ bool configErase() {
   return ok;
 }
 
+bool configApPwdIsDefault() {
+  return strcmp(config.ap_pwd, AP_PWD) == 0;
+}
+
 bool configHasWifi() {
   // Template values such as "<YOUR WIFI SSID>" count as "not configured".
   return config.wifi_ssid[0] != '\0' && config.wifi_ssid[0] != '<';
@@ -148,6 +155,8 @@ void configToJson(JsonObject out) {
   out["topic-sub"]      = config.topic_sub;
   out["topic-pub"]      = config.topic_pub;
   out["web-pwd-set"]    = true;
+  out["ap-pwd-set"]     = true;
+  out["ap-pwd-default"] = configApPwdIsDefault();
   out["func-switch"]    = config.fn_switch;
   out["func-button"]    = config.fn_button;
   out["func-sensor"]    = config.fn_sensor;
@@ -273,6 +282,16 @@ bool configFromJson(JsonObjectConst in, String &field, String &error) {
       return false;
     }
     strlcpy(c.web_pwd, pwd, sizeof(c.web_pwd));
+  }
+
+  pwd[0] = '\0';
+  if (!readString(in, "ap-pwd", pwd, sizeof(c.ap_pwd), field, error)) return false;
+  if (pwd[0]) {
+    if (strlen(pwd) < 8) {
+      field = "ap-pwd"; error = "Use 8 to 63 characters.";
+      return false;
+    }
+    strlcpy(c.ap_pwd, pwd, sizeof(c.ap_pwd));
   }
 
   if (!readBool(in, "func-switch",   c.fn_switch,   field, error)) return false;

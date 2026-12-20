@@ -12,6 +12,10 @@ enum class NetMode : uint8_t {
 // the device starts in configuration (access point) mode.
 void netBegin(bool configAP);
 
+// Call before netBegin(): the access point uses the default password AP_PWD
+// instead of the stored one, until the next restart.
+void netUseDefaultApPassword();
+
 // Call from loop(): handles reconnection and the fallback access point.
 void netLoop();
 
@@ -21,6 +25,7 @@ bool        netApActive();
 uint8_t     netApClients();
 String      netIp();         // station IP, or access point IP
 const char *netHostname();   // e.g. "iotx-999"
+const char *netApSsid();     // e.g. "IOTX-999"
 
 // ---------------------------------------------------------------------------
 // WiFi scan (non blocking)

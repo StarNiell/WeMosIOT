@@ -158,12 +158,19 @@
 // ---------------------------------------------------------------------------
 // Access point used for configuration
 // ---------------------------------------------------------------------------
-#ifndef AP_SSID
-#define AP_SSID              "WD1R2-REMOTE"
+// Name: "<AP_SSID_PREFIX><device uid>" (e.g. IOTX-001), or
+// "<AP_SSID_PREFIX><chip id>" (e.g. IOTX-A1B2C3) while no WiFi is configured,
+// so that new devices, which all have the same default uid, differ.
+#ifndef AP_SSID_PREFIX
+#define AP_SSID_PREFIX       "IOTX-"
 #endif
+// Default password, used until one is set from the web page ("ap-pwd"),
+// and for one boot when the configuration request is held for
+// AP_PWD_RESET_HOLD_MS (forgotten password).
 #ifndef AP_PWD
-#define AP_PWD               "12345678"   // at least 8 characters
+#define AP_PWD               "12345678"   // 8 to 63 characters
 #endif
+#define AP_PWD_RESET_HOLD_MS    10000UL
 
 // ---------------------------------------------------------------------------
 // Infrared

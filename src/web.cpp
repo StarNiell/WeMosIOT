@@ -109,7 +109,10 @@ static void handleStatus() {
   if (netWifiConnected()) wifi["rssi"] = WiFi.RSSI();
 
   JsonObject ap = doc["ap"].to<JsonObject>();
-  ap["ssid"]    = AP_SSID;
+  ap["ssid"]    = netApSsid();
+  char resetSsid[33];   // name after a factory reset (no WiFi configured)
+  snprintf(resetSsid, sizeof(resetSsid), "%s%06X", AP_SSID_PREFIX, (unsigned)(platform::chipId() & 0xFFFFFF));
+  ap["reset_ssid"] = resetSsid;
   ap["active"]  = netApActive();
   ap["clients"] = netApClients();
 

@@ -5,7 +5,10 @@
 // Start-up:
 //   1. both LEDs on for BOOT_WINDOW_MS: activating PIN_MODE in this window
 //      starts the configuration access point (the web page can request the
-//      same for the next boot: "Restart in access point mode");
+//      same for the next boot: "Restart in access point mode"). Holding it
+//      for AP_PWD_RESET_HOLD_MS starts the access point with the default
+//      password, for this boot only (forgotten password): the LEDs blink
+//      when the time is reached;
 //   2. otherwise the device joins the configured WiFi and MQTT broker.
 //      If the WiFi is unreachable for WIFI_AP_FALLBACK_S seconds the
 //      configuration access point is opened as well.
@@ -29,22 +32,43 @@
 
 static uint32_t s_offlineSince = 0;
 
-// Keep both LEDs on during the boot window and watch PIN_MODE.
-static bool configModeRequested() {
+enum class ModeRequest : uint8_t { None, ConfigAP, ConfigAPDefaultPwd };
+
+// Keep both LEDs on during the boot window and watch PIN_MODE. A request
+// seen in the window is followed while PIN_MODE stays active, up to
+// AP_PWD_RESET_HOLD_MS.
+static ModeRequest configModeRequested() {
   pinMode(PIN_MODE, platform::modePinMode(PIN_MODE_ACTIVE));
   digitalWrite(PIN_LED_GREEN, HIGH);
   digitalWrite(PIN_LED_RED, HIGH);
 
-  bool requested = false;
+  ModeRequest request = ModeRequest::None;
+  uint32_t heldSince = 0;
   const uint32_t start = millis();
-  while (millis() - start < BOOT_WINDOW_MS) {
-    if (digitalRead(PIN_MODE) == PIN_MODE_ACTIVE) requested = true;
+  while (millis() - start < BOOT_WINDOW_MS || heldSince) {
+    if (digitalRead(PIN_MODE) == PIN_MODE_ACTIVE) {
+      request = ModeRequest::ConfigAP;
+      if (!heldSince) heldSince = millis();
+      if (millis() - heldSince >= AP_PWD_RESET_HOLD_MS) {
+        request = ModeRequest::ConfigAPDefaultPwd;
+        break;
+      }
+    } else {
+      heldSince = 0;
+    }
     delay(10);
   }
 
+  if (request == ModeRequest::ConfigAPDefaultPwd) {
+    for (int i = 0; i < 10; i++) {           // acknowledge: fast blink
+      digitalWrite(PIN_LED_GREEN, i % 2 ? HIGH : LOW);
+      digitalWrite(PIN_LED_RED,   i % 2 ? HIGH : LOW);
+      delay(100);
+    }
+  }
   digitalWrite(PIN_LED_GREEN, LOW);
   digitalWrite(PIN_LED_RED, LOW);
-  return requested;
+  return request;
 }
 
 static void updateLeds() {
@@ -97,7 +121,12 @@ void setup() {
   configLoad();
   devicesBegin();                // the functions chosen in the configuration
 
-  bool configMode = configModeRequested();
+  const ModeRequest request = configModeRequested();
+  bool configMode = request != ModeRequest::None;
+  if (request == ModeRequest::ConfigAPDefaultPwd) {
+    LOG("Configuration request held: access point with the default password");
+    netUseDefaultApPassword();
+  }
   if (configTakeApBootRequest()) {
     LOG("Access point mode requested from the web page");
     configMode = true;

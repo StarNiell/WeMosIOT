@@ -101,7 +101,9 @@ Entered when:
 - **Restart in access point mode** is pressed on the web page, or
 - no WiFi network has been configured yet.
 
-The device creates the WiFi network `WD1R2-REMOTE` (password `12345678`) and does not connect to MQTT. Its station interface stays on, so that the configuration page can list the networks in range.
+The device creates the WiFi network `IOTX-<device-uid>` (e.g. `IOTX-001`) and does not connect to MQTT. While no WiFi is configured (new device, factory reset) the name is `IOTX-<chip id>` (e.g. `IOTX-A1B2C3`), because every new device has the same default uid. Its station interface stays on, so that the configuration page can list the networks in range. Firmware older than 1.5 used the name `WD1R2-REMOTE` for every device.
+
+The password of the access point is `12345678` until a new one is set on the page (section *Access point password*). **Forgotten password**: hold the configuration pin active for 10 s after power on (both LEDs blink fast when the time is reached); the access point then starts with the default password, for that boot only, and a new password can be set.
 
 ### LEDs
 
@@ -133,6 +135,7 @@ The page shows the state of the device (with the two LEDs as they are on the boa
 - the MQTT broker;
 - device ID and topics;
 - the password of the page;
+- the password of the access point (a warning is shown while it is the default one);
 - the functions of the device.
 
 **Save and restart** validates the values, saves them and restarts the device. Password fields left empty keep the stored password, with one exception: when you choose a different Wi-Fi network and leave its password empty, the network is treated as open.
@@ -145,7 +148,7 @@ The page also offers three device actions:
 |---|---|
 | **Restart** | normal restart; in configuration mode the button reads *Restart in normal mode* |
 | **Restart in access point mode** | the same as activating the configuration pin at power on: nothing is erased, and the device stays in configuration mode until you save or press *Restart in normal mode* |
-| **Reset to factory settings** | erases the configuration; the device restarts as an access point |
+| **Reset to factory settings** | erases the configuration, access point password included; the device restarts as the access point `IOTX-<chip id>` |
 
 ### Firmware update from the browser (OTA)
 
@@ -196,6 +199,7 @@ The configuration is stored on LittleFS in `/store/config.json` (never served by
 | `topic-sub` | commands topic | `iotx/in` |
 | `topic-pub` | root of the status topics | `iotx/out` |
 | `web-pwd` | password of the web page | `iotxadmin` |
+| `ap-pwd` | password of the access point: 8–63 characters (added in 1.5, no new format version) | `12345678` |
 | `func-switch`, `func-button`, `func-sensor`, `func-contact`, `func-infrared` | functions on (`true`) or off | build options |
 
 Files written by firmware 1.0 (no `config-version`) are read as they are and converted at the next save. Files of version 1 and 2 have no functions: the device uses the functions it was built with, and the next save writes them as version 3. The files of the old page (`index.html`, `index.static`, `css/`, `js/`) are removed from LittleFS at start-up.
@@ -340,8 +344,8 @@ Used only when `/store/config.json` lacks the value:
 | `DEFAULT_TOPIC_PUB` | `"iotx/out"` |
 | `WEB_USER` | `"admin"` |
 | `DEFAULT_WEB_PWD` | `"iotxadmin"` |
-| `AP_SSID` | `"WD1R2-REMOTE"` |
-| `AP_PWD` | `"12345678"` (at least 8 characters) |
+| `AP_SSID_PREFIX` | `"IOTX-"` (followed by the uid, or by the chip id while no WiFi is configured) |
+| `AP_PWD` | `"12345678"` (8 to 63 characters): default password of the access point |
 
 Timings (`WIFI_AP_FALLBACK_S`, `STATUS_INTERVAL_S`, `OFFLINE_RESTART_S`...) are set directly in `src/defaults.h`.
 
@@ -375,7 +379,7 @@ data/store/config.json  configuration template for new devices (uploadfs)
 | 2 | JSON API and new configuration page (password editable, automatic restart) | done |
 | 3 | WiFi network selection from a scan | **done** |
 | 4 | Functions and pins configurable from the web page ("Advanced" section) | functions done (4a); pins (4b) and timings (4c) on hold |
-| 5 | Smart features (see below) | firmware update from the browser and online/offline status done |
+| 5 | Smart features (see below) | firmware update from the browser, online/offline status, access point name and password done |
 | 6 | Remaining fixes and clean-up | |
 
 Brought forward because it was needed sooner: **infrared** learning and sending, from the web page and over MQTT (type `infrar`) — done. Next for infrared: more slots, codes generated per brand / model.
@@ -384,7 +388,7 @@ Smart features planned for step 5:
 - captive portal
 - status panel
 - firmware update from the browser (OTA) — **done**
-- unique access point name
+- unique access point name and editable access point password — **done**
 - test buttons
 - local push button
 - state restore after a power loss

@@ -49,6 +49,7 @@ main { max-width: 34rem; margin: 0 auto; padding: 20px 16px 120px; }
 h1 { font-size: 1.15rem; margin: 0; letter-spacing: .01em; }
 h2 { font-size: 1.05rem; margin: 36px 0 4px; }
 p.hint { margin: 0 0 14px; color: var(--muted); font-size: .9rem; }
+p.hint.warn { color: var(--danger); }
 .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .92em; }
 
 /* Device nameplate: the identity of the device, with the two LEDs of the board */
@@ -280,6 +281,16 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     <label for="web-pwd2">Repeat the new password</label>
     <input id="web-pwd2" type="password" maxlength="32" autocomplete="new-password">
     <div class="err" id="e-web-pwd2"></div>
+
+    <h2>Access point password</h2>
+    <p class="hint">Protects the access point <span class="mono" id="ap-name">–</span>, opened for configuration and when the Wi-Fi is unreachable. Leave empty to keep the current password. Forgotten? Hold the configuration button for 10 s after power on: the access point starts once with the default password.</p>
+    <p class="hint warn" id="ap-pwd-warn" hidden>The access point still uses the default password: set a new one.</p>
+    <label for="ap-pwd">New password</label>
+    <div class="pwd"><input id="ap-pwd" name="ap-pwd" type="password" maxlength="63" autocomplete="new-password"><button type="button" data-show="ap-pwd">Show</button></div>
+    <div class="err" id="e-ap-pwd"></div>
+    <label for="ap-pwd2">Repeat the new password</label>
+    <input id="ap-pwd2" type="password" maxlength="63" autocomplete="new-password">
+    <div class="err" id="e-ap-pwd2"></div>
   </form>
 
   <section id="ir" hidden aria-labelledby="ir-title">
@@ -333,7 +344,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
   <div class="ir-msg" id="fw-msg" role="status"></div>
 
   <h2>Device</h2>
-  <p class="hint">Resetting erases every setting: the device restarts as the access point <span class="mono" id="ap-ssid">–</span>.</p>
+  <p class="hint">Resetting erases every setting: the device restarts as the access point <span class="mono" id="ap-ssid">–</span>, with the default password.</p>
   <div class="device-actions">
     <button class="secondary" type="button" id="btn-restart">Restart</button>
     <button class="secondary" type="button" id="btn-restart-ap">Restart in access point mode</button>
@@ -362,7 +373,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var FIELDS = ["wifi-ssid", "wifi-pwd", "mqtt-server", "mqtt-port", "mqtt-username",
-                "mqtt-pwd", "device-uid", "topic-sub", "topic-pub", "web-pwd"];
+                "mqtt-pwd", "device-uid", "topic-sub", "topic-pub", "web-pwd", "ap-pwd"];
   var FUNCS = ["func-switch", "func-button", "func-sensor", "func-contact", "func-infrared"];   // check boxes
   var status = null;
   var pollTimer = null;
@@ -411,7 +422,8 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     text("p-func", f.length ? f.join(", ") : "none");
     text("p-fw", s.firmware + " on " + s.platform + ", up " + formatUptime(s.uptime) +
       ", " + Math.round(s.heap / 1024) + " KB free");
-    text("ap-ssid", s.ap.ssid);
+    text("ap-name", s.ap.ssid);
+    text("ap-ssid", s.ap.reset_ssid || s.ap.ssid);
     text("fw-current", s.firmware + " (" + s.platform + ")");
     $("btn-restart-ap").hidden = config;
     $("btn-restart").textContent = config ? "Restart in normal mode" : "Restart";
@@ -461,6 +473,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
         }
       });
       FUNCS.forEach(function (k) { $(k).checked = !!c[k]; });
+      $("ap-pwd-warn").hidden = !c["ap-pwd-default"];
       updateWifiPassword();
     });
   }
@@ -559,7 +572,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
   $("wifi-ssid").addEventListener("input", updateWifiPassword);
 
   function clearErrors() {
-    FIELDS.concat(["web-pwd2"], FUNCS).forEach(function (k) {
+    FIELDS.concat(["web-pwd2", "ap-pwd2"], FUNCS).forEach(function (k) {
       text("e-" + k, "");
       $(k).removeAttribute("aria-invalid");
     });
@@ -588,6 +601,8 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     if (!topic.test(c["topic-pub"])) bad("topic-pub", "Enter a topic without spaces, + or #, not starting or ending with /.");
     if (c["web-pwd"] && c["web-pwd"].length < 6) bad("web-pwd", "Use at least 6 characters.");
     if (c["web-pwd"] !== $("web-pwd2").value) bad("web-pwd2", "The two passwords are different.");
+    if (c["ap-pwd"] && (c["ap-pwd"].length < 8 || c["ap-pwd"].length > 63)) bad("ap-pwd", "Use 8 to 63 characters.");
+    if (c["ap-pwd"] !== $("ap-pwd2").value) bad("ap-pwd2", "The two passwords are different.");
     return ok;
   }
 
@@ -635,7 +650,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     }
     c["mqtt-port"] = Number(c["mqtt-port"]);
     FUNCS.forEach(function (k) { c[k] = $(k).checked; });
-    ["wifi-pwd", "mqtt-pwd", "web-pwd"].forEach(function (k) { if (!c[k]) delete c[k]; });
+    ["wifi-pwd", "mqtt-pwd", "web-pwd", "ap-pwd"].forEach(function (k) { if (!c[k]) delete c[k]; });
     $("btn-save").disabled = true;
     text("save-msg", "Saving…");
     $("save-msg").className = "msg";

@@ -11,6 +11,8 @@
 //                       older files get the functions the firmware was
 //                       built with. (The first 1.4 test builds wrote
 //                       "func-output": none / switch / button; it is still read.)
+//                       Firmware 1.5+ adds "ap-pwd" (no new version: a file
+//                       without it uses the default AP_PWD).
 #define CONFIG_VERSION 3
 
 struct Config {
@@ -24,6 +26,7 @@ struct Config {
   char     topic_sub[64];
   char     topic_pub[64];
   char     web_pwd[33];
+  char     ap_pwd[64];      // password of the access point (8-63 characters)
   // Functions of the device (changed from the web page, applied at restart)
   // Switch and button drive the same output pin; both can be enabled, and
   // the app then shows two widgets for the same relay.
@@ -45,6 +48,9 @@ bool configSave();
 
 // Delete the stored configuration (factory reset).
 bool configErase();
+
+// True when the access point still uses the default password (AP_PWD).
+bool configApPwdIsDefault();
 
 // True when a WiFi network has been configured.
 bool configHasWifi();
